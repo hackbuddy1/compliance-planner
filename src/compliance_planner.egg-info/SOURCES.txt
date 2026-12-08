@@ -1,8 +1,0 @@
-pyproject.toml
-src/compliance_planner/__init__.py
-src/compliance_planner.egg-info/PKG-INFO
-src/compliance_planner.egg-info/SOURCES.txt
-src/compliance_planner.egg-info/dependency_links.txt
-src/compliance_planner.egg-info/requires.txt
-src/compliance_planner.egg-info/top_level.txt
-tests/test_smoke.py
