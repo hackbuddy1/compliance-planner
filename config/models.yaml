@@ -1,0 +1,9 @@
+models:
+  - id: local-small
+    api: openai
+    base_url: http://localhost:11434/v1
+    api_key_env: LOCAL_KEY
+    model: llama3.2:3b
+    price_per_million_tokens: {input: 0.0, output: 0.0}
+    limits: {requests_per_minute: 600, tokens_per_minute: 1000000}
+    timeout_s: 180
