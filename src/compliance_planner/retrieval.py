@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from rank_bm25 import BM25Okapi
+
+from compliance_planner.register import DEFAULT_PATH, DocEntry, load_register
+
+PAGES_PATH = Path("data/processed/pages.jsonl")
+WORD = re.compile(r"[a-z0-9]+")
+STOPWORDS = frozenset(
+    "a an and are as at be by for from in is it of on or the to with that this "
+    "which will shall must may can".split()
+)
+
+
+def tokenize(text: str) -> list[str]:
+    return [token for token in WORD.findall(text.lower()) if token not in STOPWORDS]
+
+
+@dataclass(frozen=True)
+class Passage:
+    doc_id: str
+    page: int
+    text: str
+    status: str  
+
+
+@dataclass(frozen=True)
+class Hit:
+    passage: Passage
+    score: float
+
+
+class Retriever(Protocol):
+    def search(self, query: str, k: int = 5) -> list[Hit]: ...
+
+
+def load_passages(pages_path: Path, register: dict[str, DocEntry]) -> list[Passage]:
+    passages: list[Passage] = []
+    for line in pages_path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row["flag"] == "possibly_scanned":
+            continue  # no usable text to match or cite
+        entry = register.get(row["doc_id"])
+        if entry is None or entry.status == "superseded":
+            continue  
+        passages.append(Passage(row["doc_id"], row["page"], row["text"], entry.status))
+    return passages
+
+
+class BM25Retriever:
+    def __init__(self, passages: list[Passage]) -> None:
+        self.passages = passages
+        self.index = BM25Okapi([tokenize(p.text) for p in passages])
+
+    def search(self, query: str, k: int = 5) -> list[Hit]:
+        terms = tokenize(query)
+        if not terms:
+            return []
+        scores = self.index.get_scores(terms)
+        best = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
+        return [Hit(self.passages[i], float(scores[i])) for i in best if scores[i] > 0]
+
+
+def build_default_retriever(pages_path: Path = PAGES_PATH) -> BM25Retriever:
+    register = load_register(DEFAULT_PATH)
+    return BM25Retriever(load_passages(pages_path, register))
+
+
+def main() -> None:
+    query = " ".join(sys.argv[1:])
+    if not query:
+        print('usage: python -m compliance_planner.retrieval "your question"')
+        return
+    for hit in build_default_retriever().search(query, k=5):
+        snippet = hit.passage.text[:150].encode("ascii", "replace").decode()
+        print(f"{hit.score:6.2f}  {hit.passage.doc_id}  p{hit.passage.page}  [{hit.passage.status}]")
+        print(f"        {snippet}")
+
+
+if __name__ == "__main__":
+    main()
