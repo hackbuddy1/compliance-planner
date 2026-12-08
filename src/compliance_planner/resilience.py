@@ -149,8 +149,11 @@ class ResilientClient:
             for _, config in routes
         }
 
-    async def complete(self, system: str, user: str, max_tokens: int = 1024) -> LLMResponse:
+    async def complete(
+        self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
+    ) -> LLMResponse:
         errors: list[str] = []
+        extra = {} if response_format is None else {"response_format": response_format}
         input_estimate = estimate_input_tokens(system, user)
         for client, config in self.routes:
             worst_case = cost_usd(config, input_estimate, max_tokens)
@@ -159,7 +162,7 @@ class ResilientClient:
             try:
                 await self.limiters[config.id].acquire(input_estimate + max_tokens)
                 response = await with_retries(
-                    lambda: client.complete(system, user, max_tokens),
+                    lambda: client.complete(system, user, max_tokens, **extra),
                     self.attempts,
                     self.base_delay,
                 )

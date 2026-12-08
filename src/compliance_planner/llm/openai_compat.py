@@ -20,7 +20,9 @@ class OpenAICompatClient:
         self.model_id = config.id
         self._http = http or httpx.AsyncClient(timeout=config.timeout_s)
 
-    async def complete(self, system: str, user: str, max_tokens: int = 1024) -> LLMResponse:
+    async def complete(
+        self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
+    ) -> LLMResponse:
         body = {
             "model": self.config.model,
             "temperature": 0,
@@ -30,6 +32,8 @@ class OpenAICompatClient:
                 {"role": "user", "content": user},
             ],
         }
+        if response_format is not None:
+            body["response_format"] = response_format
         headers = {"Authorization": f"Bearer {self.config.api_key()}"}
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
 

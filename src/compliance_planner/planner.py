@@ -1,7 +1,8 @@
 from __future__ import annotations
-import os 
+
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -25,6 +26,71 @@ PASSAGE_CHARS = 2500      # characters of each passage shown to the model
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
 REQUIRED_KEYS = ("plan", "not_allowed", "open_questions")
+
+CITATIONS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "passage": {"type": "string"},
+            "quote": {"type": "string"},
+        },
+        "required": ["passage", "quote"],
+        "additionalProperties": False,
+    },
+}
+
+DRAFT_SCHEMA = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "draft",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "plan": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "step": {"type": "string"},
+                            "why": {"type": "string"},
+                            "citations": CITATIONS_SCHEMA,
+                        },
+                        "required": ["step", "why", "citations"],
+                        "additionalProperties": False,
+                    },
+                },
+                "not_allowed": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "what": {"type": "string"},
+                            "alternative": {"type": "string"},
+                            "citations": CITATIONS_SCHEMA,
+                        },
+                        "required": ["what", "alternative", "citations"],
+                        "additionalProperties": False,
+                    },
+                },
+                "open_questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {"type": "string"},
+                            "why_unclear": {"type": "string"},
+                        },
+                        "required": ["question", "why_unclear"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["plan", "not_allowed", "open_questions"],
+            "additionalProperties": False,
+        },
+    },
+}
 
 
 class PlanningError(Exception):
@@ -150,9 +216,12 @@ class Planner:
             verification=verification,
         )
 
-    async def _call(self, step: str, user: str, usage: Usage) -> LLMResponse:
+    async def _call(
+        self, step: str, user: str, usage: Usage, response_format: dict | None = None
+    ) -> LLMResponse:
+        extra = {} if response_format is None else {"response_format": response_format}
         response = await self.clients[step].complete(
-            self.prompts[step], user, max_tokens=self.max_tokens[step]
+            self.prompts[step], user, max_tokens=self.max_tokens[step], **extra
         )
         if os.environ.get("PLANNER_DEBUG"):
             print(f"--- raw {step} output ---\n{response.text}\n---", file=sys.stderr)
@@ -192,7 +261,7 @@ class Planner:
         ]
         user = f"Scenario: {scenario}\n\nPassages:\n\n" + "\n\n".join(blocks)
         for _ in range(2):
-            response = await self._call("draft", user, usage)
+            response = await self._call("draft", user, usage, response_format=DRAFT_SCHEMA)
             try:
                 data = extract_json(response.text)
             except ValueError:

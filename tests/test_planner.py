@@ -28,7 +28,7 @@ class ReplyClient:
         self.replies = list(replies)
         self.model_id = "fake"
 
-    async def complete(self, system, user, max_tokens=1024):
+    async def complete(self, system, user, max_tokens=1024, response_format=None):
         text = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
         return LLMResponse(
             text=text, model_id="fake", input_tokens=10, output_tokens=5,

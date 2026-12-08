@@ -42,7 +42,9 @@ class LLMResponse:
 class LLMClient(Protocol):
     model_id: str
 
-    async def complete(self, system: str, user: str, max_tokens: int = 1024) -> LLMResponse: ...
+    async def complete(
+        self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
+    ) -> LLMResponse: ...
 
 
 def cost_usd(config: ModelConfig, input_tokens: int, output_tokens: int) -> float:
