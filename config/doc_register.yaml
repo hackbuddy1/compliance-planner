@@ -1,0 +1,192 @@
+documents:
+  - doc_id: "01_SEBI_2025-02-04_Retail-Algo-Framework"
+    title: "SEBI circular: Safer participation of retail investors in algorithmic trading"
+    issuer: SEBI
+    kind: circular
+    issued: 2025-02-04
+    effective_from: 2026-04-01
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [algo providers, broker API access, algo categories, exchange roles]
+    notes: "Base framework. Implementation timeline is changed by doc 02."
+
+  - doc_id: "02_SEBI_2025-09-30_Glide-Path"
+    title: "SEBI circular: Extension of timeline for the algo framework (glide path)"
+    issuer: SEBI
+    kind: circular
+    issued: 2025-09-30
+    effective_from: 2026-04-01
+    status: in_force
+    superseded_by: null
+    amends: ["01_SEBI_2025-02-04_Retail-Algo-Framework"]
+    scope: [timelines, milestones, onboarding bar for brokers]
+    notes: "Sets full applicability for all brokers from 1 April 2026 (para 8)."
+
+  - doc_id: "03_NSE_2025-05-05_Implementation-Standards"
+    title: "NSE circular: Implementation standards for retail algo trading"
+    issuer: NSE
+    kind: circular
+    issued: 2025-05-05
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [static IP, OPS threshold, algo IDs, tagging, client API keys]
+    notes: "Refers to NSE/MSD/67753 (doc 10), which is replaced by doc 11."
+
+  - doc_id: "04_NSE_2025-07-22_Retail-Algo-Covering-Circular"
+    title: "NSE covering circular for detailed operational modalities"
+    issuer: NSE
+    kind: cover_circular
+    issued: 2025-07-22
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [cover note only]
+    notes: "Points to Annexure I (doc 05). Adds no rules of its own."
+
+  - doc_id: "05_NSE_2025-07-22_Annexure-I_Operational-Modalities"
+    title: "NSE Annexure I: Detailed operational modalities for retail algo trading"
+    issuer: NSE
+    kind: annexure
+    issued: 2025-07-22
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [client direct API tagging, algo categories, OPS threshold, hosting, black box rules, mock trading]
+    notes: "Paragraphs 2.1, 2.4.1, 6.2.1 to 6.2.3 and Annexure 4 are revised by doc 08."
+
+  - doc_id: "06_NSE_2025-07-22_Annexure-2_Empanelment-Criteria"
+    title: "NSE Annexure 2: Criteria for empanelment of algo provider"
+    issuer: NSE
+    kind: annexure
+    issued: 2025-07-22
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [algo provider empanelment, certifications, cyber declarations]
+    notes: "Point 6 and point 13 are replaced by doc 08 para 4."
+
+  - doc_id: "07_NSE_2025-07-22_Annexure-9_Client-Terms"
+    title: "NSE Annexure 9: Client terms for API and algo provider facility"
+    issuer: NSE
+    kind: annexure
+    issued: 2025-07-22
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [client obligations, grievance limits, broker rights to withdraw access]
+    notes: "Standard terms. Clients cannot alter them in ways that contradict the document."
+
+  - doc_id: "08_NSE_2025-09-19_Corrigendum"
+    title: "NSE corrigendum to the detailed operational modalities"
+    issuer: NSE
+    kind: corrigendum
+    issued: 2025-09-19
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: ["05_NSE_2025-07-22_Annexure-I_Operational-Modalities", "06_NSE_2025-07-22_Annexure-2_Empanelment-Criteria"]
+    scope: [identification of client direct API, empanelment criteria, undertakings]
+    notes: "Overrides doc 05 and doc 06 where they differ. Algo providers do not interface with the exchange directly."
+
+  - doc_id: "09_NSE_2025-11-03_Retail-Algo-FAQ"
+    title: "NSE FAQ on retail algo trading"
+    issuer: NSE
+    kind: faq
+    issued: 2025-11-03
+    effective_from: null
+    status: non_binding
+    superseded_by: null
+    amends: []
+    scope: [clarifications on hosting, static IP, mock trading, market orders]
+    notes: "Its own disclaimer says the circulars prevail. Mock-trading answer (FAQ 9) conflicts with doc 05 para 12.1."
+
+  - doc_id: "10_NSE_2025-04-29_Trading-Software-Circular"
+    title: "NSE consolidated circular for Non-NEAT Frontend (April 2025)"
+    issuer: NSE
+    kind: consolidated_circular
+    issued: 2025-04-29
+    effective_from: null
+    status: superseded
+    superseded_by: "11_NSE_2026-04-30_Trading-Software-Circular"
+    amends: []
+    scope: [NNF facility, algo trading]
+    notes: "Replaced by doc 11, which names this circular (NSE/MSD/67753) as replaced."
+
+  - doc_id: "11_NSE_2026-04-30_Trading-Software-Circular"
+    title: "NSE consolidated circular for Non-NEAT Frontend (April 2026)"
+    issuer: NSE
+    kind: consolidated_circular
+    issued: 2026-04-30
+    effective_from: 2026-04-30
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [NNF facility, algo trading (section 8), CTCL, IBT, DMA, vendor empanelment]
+    notes: "Current NNF rules. Section 8 covers algo trading and must be read before answering algo questions."
+
+  - doc_id: "12_NSE_2026-11-20_Static-IP-Undertaking"
+    title: "NSE circular: static IP for tech-savvy retail investors"
+    issuer: NSE
+    kind: circular
+    issued: 2026-11-20
+    effective_from: 2026-11-20
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [static IP eligibility, tech-savvy undertaking, penalties]
+    notes: "Immediate effect. Restricts static IP to tech-savvy clients who build their own algos."
+
+  - doc_id: "13_SEBI_RA-Regulations_as-of-2025-11-25"
+    title: "SEBI (Research Analysts) Regulations, 2014, amended up to 25 Nov 2025"
+    issuer: SEBI
+    kind: regulation
+    issued: 2025-11-25
+    effective_from: null
+    status: superseded
+    superseded_by: "14_SEBI_RA-Regulations_as-of-2026-10-10"
+    amends: []
+    scope: [research analyst registration and conduct]
+    notes: "Consolidated version. Replaced by doc 14."
+
+  - doc_id: "14_SEBI_RA-Regulations_as-of-2026-10-10"
+    title: "SEBI (Research Analysts) Regulations, 2014, amended up to 10 Oct 2026"
+    issuer: SEBI
+    kind: regulation
+    issued: 2026-10-10
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: ["13_SEBI_RA-Regulations_as-of-2025-11-25"]
+    scope: [research analyst registration and conduct, trading calls, black box algo providers]
+    notes: "Includes an amendment marked effective 9 Nov 2026 (institutional investor definition). Confirm the governing date."
+
+  - doc_id: "15_SEBI_2026-02-06_RA-Master-Circular"
+    title: "SEBI master circular for research analysts"
+    issuer: SEBI
+    kind: master_circular
+    issued: 2026-02-06
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [research analyst administration, RAASB, rescinded RA circulars]
+    notes: "Rescinds the RA circulars listed in its appendix. Those circulars are not in the zip."
+
+  - doc_id: "16_SEBI_2026-06_Trading-Software-and-2FA"
+    title: "SEBI master circular for stock exchanges and clearing corporations (trading software, algo trading, 2FA)"
+    issuer: SEBI
+    kind: master_circular
+    issued: null
+    effective_from: null
+    status: in_force
+    superseded_by: null
+    amends: []
+    scope: [trading software, algo trading (section 7.1), two-factor authentication, system audit]
+    notes: "Issue date taken from the file name, so verify it. Text extraction mixes old and new wording, so check every quote against the PDF."
