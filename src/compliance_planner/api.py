@@ -79,6 +79,7 @@ def create_app(
     planner: Planner | None = None,
     ledger: CostLedger | None = None,
     timeout_s: float | None = None,
+    max_concurrency: int | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -89,6 +90,11 @@ def create_app(
             timeout_s if timeout_s is not None
             else float(os.environ.get("PLANNER_REQUEST_TIMEOUT_S", "600"))
         )
+        limit = max_concurrency or int(os.environ.get("PLANNER_MAX_CONCURRENCY", "2"))
+        app.state.max_concurrency = limit
+        app.state.semaphore = asyncio.Semaphore(limit)  # plans running at once; the rest wait
+        app.state.in_flight = 0
+        app.state.queued = 0
         yield
 
     app = FastAPI(title="Compliance Planner", version="0.1.0", lifespan=lifespan)
@@ -108,12 +114,16 @@ def create_app(
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict:
-        ledger: CostLedger = request.app.state.ledger
+        state = request.app.state
+        ledger: CostLedger = state.ledger
         return {
             "status": "ok",
             "spent_usd": round(ledger.spent_usd, 6),
             "budget_usd": ledger.caps.total_usd,
             "max_request_usd": ledger.caps.per_request_usd,
+            "max_concurrency": state.max_concurrency,
+            "in_flight": state.in_flight,
+            "queued": state.queued,
         }
 
     @app.post("/v1/plan", response_model=PlanResponse)
@@ -122,9 +132,23 @@ def create_app(
         cap = state.ledger.caps.per_request_usd
         if body.max_cost_usd is not None:
             cap = min(cap, body.max_cost_usd)
+
+        async def bounded_plan():
+            state.queued += 1
+            try:
+                await state.semaphore.acquire()  # waiting here counts toward the request timeout
+            finally:
+                state.queued -= 1
+            state.in_flight += 1
+            try:
+                return await state.planner.plan(body.scenario)
+            finally:
+                state.in_flight -= 1
+                state.semaphore.release()
+
         try:
             with request_scope(cap):
-                return await asyncio.wait_for(state.planner.plan(body.scenario), timeout=state.timeout_s)
+                return await asyncio.wait_for(bounded_plan(), timeout=state.timeout_s)
         except Exception as exc:  # every failure leaves as the error envelope
             status, error_type, message = classify(exc)
             if status >= 500:

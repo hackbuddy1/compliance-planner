@@ -103,3 +103,52 @@ def test_healthz_reports_caps():
     assert body["status"] == "ok"
     assert body["budget_usd"] == 5.0
     assert body["max_request_usd"] == 0.05
+    
+import httpx
+
+
+class CountingPlanner(FakePlanner):
+    def __init__(self, delay: float) -> None:
+        super().__init__(delay=delay)
+        self.active = 0
+        self.peak = 0
+
+    async def plan(self, scenario: str) -> PlanResponse:
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        try:
+            return await super().plan(scenario)
+        finally:
+            self.active -= 1
+
+
+async def _post_many(app, n: int) -> list[httpx.Response]:
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await asyncio.gather(*(client.post("/v1/plan", json={"scenario": SCENARIO}) for _ in range(n)))
+
+
+async def test_concurrency_is_bounded():
+    planner = CountingPlanner(delay=0.05)
+    app = create_app(planner=planner, ledger=CostLedger(Caps(5.0, 0.05)), max_concurrency=2)
+    responses = await _post_many(app, 6)
+    assert all(r.status_code == 200 for r in responses)
+    assert planner.peak == 2
+
+
+async def test_waiting_in_the_queue_counts_toward_timeout():
+    planner = CountingPlanner(delay=0.2)
+    app = create_app(planner=planner, ledger=CostLedger(Caps(5.0, 0.05)), max_concurrency=1, timeout_s=0.3)
+    responses = await _post_many(app, 3)
+    codes = sorted(r.status_code for r in responses)
+    assert codes[0] == 200
+    assert 504 in codes
+    assert all(r.json()["error"]["type"] == "timeout" for r in responses if r.status_code == 504)
+
+
+def test_healthz_reports_concurrency():
+    with client_for(FakePlanner(), max_concurrency=3) as client:
+        body = client.get("/healthz").json()
+    assert body["max_concurrency"] == 3
+    assert body["in_flight"] == 0 and body["queued"] == 0
