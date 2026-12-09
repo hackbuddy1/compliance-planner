@@ -1,0 +1,37 @@
+services:
+  planner:
+    build: .
+    image: compliance-planner:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false          # copy .env.example to .env to change caps
+    environment:
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      LOCAL_KEY: ${LOCAL_KEY:-ollama}
+      HOST: 0.0.0.0
+      PORT: "8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # needed on Linux; Docker Desktop has it built in
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  # Optional: run Ollama in a container instead of on the host.
+  #   docker compose --profile ollama up -d
+  #   docker compose exec ollama ollama pull qwen2.5:7b
+  #   docker compose exec ollama ollama pull llama3.2:3b
+  # and set OLLAMA_URL=http://ollama:11434 for the planner.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  ollama:

@@ -1,7 +1,7 @@
 models:
   - id: local-medium
     api: openai
-    base_url: http://localhost:11434/v1
+    base_url: ${OLLAMA_URL:-http://localhost:11434}/v1
     api_key_env: LOCAL_KEY
     model: qwen2.5:7b
     price_per_million_tokens: {input: 0.20, output: 0.20}
@@ -9,7 +9,7 @@ models:
     timeout_s: 600
   - id: local-small
     api: openai
-    base_url: http://localhost:11434/v1
+    base_url: ${OLLAMA_URL:-http://localhost:11434}/v1
     api_key_env: LOCAL_KEY
     model: llama3.2:3b
     price_per_million_tokens: {input: 0.06, output: 0.06}
