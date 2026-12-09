@@ -27,70 +27,82 @@ MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
 REQUIRED_KEYS = ("plan", "not_allowed", "open_questions")
 
-CITATIONS_SCHEMA = {
-    "type": "array",
-    "items": {
-        "type": "object",
-        "properties": {
-            "passage": {"type": "string"},
-            "quote": {"type": "string"},
-        },
-        "required": ["passage", "quote"],
-        "additionalProperties": False,
-    },
-}
 
-DRAFT_SCHEMA = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "draft",
-        "schema": {
+def passage_ids(n: int) -> list[str]:
+    """IDs shown to the model for n passages: P1 .. Pn."""
+    return [f"P{i}" for i in range(1, n + 1)]
+
+
+def citations_schema(n: int) -> dict:
+    """Citation list schema where passage may only be one of the n IDs sent."""
+    return {
+        "type": "array",
+        "items": {
             "type": "object",
             "properties": {
-                "plan": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "step": {"type": "string"},
-                            "why": {"type": "string"},
-                            "citations": CITATIONS_SCHEMA,
-                        },
-                        "required": ["step", "why", "citations"],
-                        "additionalProperties": False,
-                    },
-                },
-                "not_allowed": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "what": {"type": "string"},
-                            "alternative": {"type": "string"},
-                            "citations": CITATIONS_SCHEMA,
-                        },
-                        "required": ["what", "alternative", "citations"],
-                        "additionalProperties": False,
-                    },
-                },
-                "open_questions": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "question": {"type": "string"},
-                            "why_unclear": {"type": "string"},
-                        },
-                        "required": ["question", "why_unclear"],
-                        "additionalProperties": False,
-                    },
-                },
+                "passage": {"type": "string", "enum": passage_ids(n)},
+                "quote": {"type": "string"},
             },
-            "required": ["plan", "not_allowed", "open_questions"],
+            "required": ["passage", "quote"],
             "additionalProperties": False,
         },
-    },
-}
+    }
+
+
+def draft_schema(n: int) -> dict:
+    """Full draft response_format, built per call for n passages."""
+    citations = citations_schema(n)
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "draft",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "plan": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "step": {"type": "string"},
+                                "why": {"type": "string"},
+                                "citations": citations,
+                            },
+                            "required": ["step", "why", "citations"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "not_allowed": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "what": {"type": "string"},
+                                "alternative": {"type": "string"},
+                                "citations": citations,
+                            },
+                            "required": ["what", "alternative", "citations"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "open_questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": {"type": "string"},
+                                "why_unclear": {"type": "string"},
+                            },
+                            "required": ["question", "why_unclear"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["plan", "not_allowed", "open_questions"],
+                "additionalProperties": False,
+            },
+        },
+    }
 
 
 class PlanningError(Exception):
@@ -115,6 +127,11 @@ def match_key(text: str) -> str:
     return normalize_text(text).lower()
 
 
+def normalize_passage_id(value) -> str:
+    """Accept 'P3', ' p3 ', '[P3]' as P3. Anything else stays as given and fails lookup."""
+    return str(value or "").strip().strip("[]").strip().upper()
+
+
 def _items(value) -> list[dict]:
     if not isinstance(value, list):
         return []
@@ -122,7 +139,7 @@ def _items(value) -> list[dict]:
 
 
 def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | None:
-    passage = passages_by_id.get(str(raw.get("passage", "")).strip())
+    passage = passages_by_id.get(normalize_passage_id(raw.get("passage")))
     quote = str(raw.get("quote", "")).strip().strip('"').strip()
     if passage is None or len(quote) < MIN_QUOTE_CHARS:
         return None
@@ -134,7 +151,7 @@ def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | 
 def verify(
     draft: dict, passages: list[Passage]
 ) -> tuple[list[PlanStep], list[NotAllowed], list[OpenQuestion], Verification]:
-    by_id = {f"P{i}": p for i, p in enumerate(passages, start=1)}
+    by_id = dict(zip(passage_ids(len(passages)), passages))
     check = Verification()
 
     def verified_citations(raw_items) -> list[Citation]:
@@ -254,14 +271,20 @@ class Planner:
         return [passage for _, passage in ranked[:TOP_K]]
 
     async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
+        ids = passage_ids(len(passages))
         blocks = [
-            f"[P{i}] document={p.doc_id}.pdf page={p.page} status={p.status}\n"
+            f"[{pid}] document={p.doc_id}.pdf page={p.page} status={p.status}\n"
             f"{p.text[:PASSAGE_CHARS]}"
-            for i, p in enumerate(passages, start=1)
+            for pid, p in zip(ids, passages)
         ]
-        user = f"Scenario: {scenario}\n\nPassages:\n\n" + "\n\n".join(blocks)
+        user = (
+            f"Scenario: {scenario}\n\n"
+            f"Passage IDs you may cite: {', '.join(ids)}\n\n"
+            "Passages:\n\n" + "\n\n".join(blocks)
+        )
+        schema = draft_schema(len(passages))
         for _ in range(2):
-            response = await self._call("draft", user, usage, response_format=DRAFT_SCHEMA)
+            response = await self._call("draft", user, usage, response_format=schema)
             try:
                 data = extract_json(response.text)
             except ValueError:
