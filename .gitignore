@@ -7,3 +7,4 @@ reports/
 .pytest_cache/
 *.egg-info/
 data/converted/
+build/
