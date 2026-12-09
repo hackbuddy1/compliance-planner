@@ -4,14 +4,14 @@ models:
     base_url: http://localhost:11434/v1
     api_key_env: LOCAL_KEY
     model: qwen2.5:7b
-    price_per_million_tokens: {input: 0.0, output: 0.0}
+    price_per_million_tokens: {input: 0.20, output: 0.20}
     limits: {requests_per_minute: 600, tokens_per_minute: 1000000}
-    timeout_s: 300
+    timeout_s: 600
   - id: local-small
     api: openai
     base_url: http://localhost:11434/v1
     api_key_env: LOCAL_KEY
     model: llama3.2:3b
-    price_per_million_tokens: {input: 0.0, output: 0.0}
+    price_per_million_tokens: {input: 0.06, output: 0.06}
     limits: {requests_per_minute: 600, tokens_per_minute: 1000000}
     timeout_s: 180
