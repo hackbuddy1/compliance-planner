@@ -37,3 +37,11 @@ def test_quote_in_no_passage_still_fails():
     assert plan == []
     assert check.citations_failed == 1
     assert check.citations_relinked == 0
+
+def test_wrapping_quote_marks_are_stripped():
+    by_id = {"P1": passage("03", 6, TEXT_A)}
+    for wrapped in ("'Brokers shall not permit open APIs'", "\u2018Brokers shall not permit open APIs\u2019",
+                    "P1, 'Brokers shall not permit open APIs'"):
+        citation = check_citation({"passage": "P1", "quote": wrapped}, by_id)
+        assert citation is not None, wrapped
+        assert citation.quote == "Brokers shall not permit open APIs"

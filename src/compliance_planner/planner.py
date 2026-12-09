@@ -27,6 +27,7 @@ PASSAGE_CHARS = 2500      # characters of each passage shown to the model
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
 REQUIRED_KEYS = ("plan", "not_allowed", "open_questions")
+QUOTE_MARKS = "\"'`\u2018\u2019\u201c\u201d"
 ID_PREFIX = re.compile(r"^\[?p\d{1,2}\]?\s*[,:.\-]?\s*", re.IGNORECASE)  # "P5, " or "[P5] " at quote start
 
 
@@ -141,8 +142,9 @@ def _items(value) -> list[dict]:
 
 
 def _clean_quote(raw: dict) -> str:
-    quote = str(raw.get("quote", "")).strip().strip('"').strip()
-    return ID_PREFIX.sub("", quote, count=1).strip()
+    quote = str(raw.get("quote", "")).strip().strip(QUOTE_MARKS).strip()
+    quote = ID_PREFIX.sub("", quote, count=1).strip()
+    return quote.strip(QUOTE_MARKS).strip()  
 
 
 def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | None:
