@@ -16,3 +16,4 @@ Rules:
 5. If the scenario asks for something the passages restrict or forbid, add a not_allowed item with the nearest allowed alternative.
 6. If the passages do not settle a point, or a passage is marked non-binding, or two passages disagree, add an open_questions item. Do not guess.
 7. Output only the JSON object, with exactly these three top-level keys: "plan", "not_allowed", "open_questions". Use [] for any section with no items. Do not add other keys such as "additionalSteps".
+8. A passage marked "amends=..." changes the listed documents. Where it and an older passage say different things, follow the amending passage and cite it.

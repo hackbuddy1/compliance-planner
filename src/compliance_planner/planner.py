@@ -23,6 +23,7 @@ from compliance_planner.text import normalize_text
 
 PROMPT_DIR = Path("config/prompts")
 TOP_K = 6
+MAX_AMENDMENT_PAGES = 2  # pages from amending documents added to the TOP_K set
 PASSAGE_CHARS = 2500      # characters of each passage shown to the model
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
@@ -322,32 +323,48 @@ class Planner:
 
     def _retrieve(self, queries: list[str]) -> list[Passage]:
         """Round-robin merge: every query's best hit comes before any query's second hit,
-        so one long query cannot crowd out the others."""
-        ranked_lists = [
-            [hit.passage for hit in self.retriever.search(query, k=TOP_K)]
-            for query in dict.fromkeys(q.strip() for q in queries if q and q.strip())
-        ]
+        so one long query cannot crowd out the others. Then add pages from documents
+        that amend a selected document (from the register), replacing the lowest-ranked pages."""
+        cleaned = list(dict.fromkeys(q.strip() for q in queries if q and q.strip()))
+        ranked_lists = [[hit.passage for hit in self.retriever.search(q, k=TOP_K)] for q in cleaned]
         seen: set[tuple[str, int]] = set()
         merged: list[Passage] = []
         for rank in range(TOP_K):
             for hits in ranked_lists:
-                if rank >= len(hits):
+                if rank >= len(hits) or len(merged) == TOP_K:
                     continue
                 passage = hits[rank]
                 key = (passage.doc_id, passage.page)
-                if key in seen:
-                    continue
-                seen.add(key)
-                merged.append(passage)
-                if len(merged) == TOP_K:
-                    return merged
-        return merged
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(passage)
+        return self._add_amendments(merged, " ".join(cleaned))
+
+    def _add_amendments(self, merged: list[Passage], query: str) -> list[Passage]:
+        amended_by = getattr(self.retriever, "amended_by", None)
+        search_in = getattr(self.retriever, "search_in", None)
+        if not amended_by or search_in is None or not query:
+            return merged
+        present = {p.doc_id for p in merged}
+        needed = [a for p in merged for a in amended_by.get(p.doc_id, []) if a not in present]
+        extras: list[Passage] = []
+        for doc_id in dict.fromkeys(needed):
+            if len(extras) == MAX_AMENDMENT_PAGES:
+                break
+            hits = search_in(query, {doc_id}, k=1)
+            if hits:
+                extras.append(hits[0].passage)
+        if not extras:
+            return merged
+        return merged[: TOP_K - len(extras)] + extras
 
     async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
         ids = passage_ids(len(passages))
+        amends_of = getattr(self.retriever, "amends_of", {}) or {}
         blocks = [
-            f"[{pid}] document={p.doc_id}.pdf page={p.page} status={p.status}\n"
-            f"{p.text[:PASSAGE_CHARS]}"
+            f"[{pid}] document={p.doc_id}.pdf page={p.page} status={p.status}"
+            + (f" amends={','.join(amends_of[p.doc_id])}" if p.doc_id in amends_of else "")
+            + f"\n{p.text[:PASSAGE_CHARS]}"
             for pid, p in zip(ids, passages)
         ]
         user = (
