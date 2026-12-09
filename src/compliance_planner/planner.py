@@ -138,9 +138,13 @@ def _items(value) -> list[dict]:
     return [item for item in value if isinstance(item, dict)]
 
 
+def _clean_quote(raw: dict) -> str:
+    return str(raw.get("quote", "")).strip().strip('"').strip()
+
+
 def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | None:
     passage = passages_by_id.get(normalize_passage_id(raw.get("passage")))
-    quote = str(raw.get("quote", "")).strip().strip('"').strip()
+    quote = _clean_quote(raw)
     if passage is None or len(quote) < MIN_QUOTE_CHARS:
         return None
     if match_key(quote) not in match_key(passage.text):
@@ -148,11 +152,39 @@ def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | 
     return Citation(document=f"{passage.doc_id}.pdf", page=passage.page, quote=quote)
 
 
+def explain_failure(raw: dict, passages_by_id: dict[str, Passage]) -> str:
+    """Say why check_citation rejected this citation. Used for debugging and the write-up."""
+    pid = normalize_passage_id(raw.get("passage"))
+    passage = passages_by_id.get(pid)
+    quote = _clean_quote(raw)
+    if passage is None:
+        return f"unknown passage id {raw.get('passage')!r}"
+    if len(quote) < MIN_QUOTE_CHARS:
+        return f"{pid}: quote shorter than {MIN_QUOTE_CHARS} characters"
+    q = match_key(quote)
+    elsewhere = [k for k, p in passages_by_id.items() if k != pid and q in match_key(p.text)]
+    if elsewhere:
+        return f"{pid}: wrong passage id, quote is in {', '.join(elsewhere)}"
+    text = match_key(passage.text)
+    low, high = 0, len(q)  # longest prefix of the quote that appears in the passage
+    while low < high:
+        mid = (low + high + 1) // 2
+        if q[:mid] in text:
+            low = mid
+        else:
+            high = mid - 1
+    return (
+        f"{pid} ({passage.doc_id} p{passage.page}): first {low} of {len(q)} characters match, "
+        f"then differs at {q[low:low + 60]!r}"
+    )
+
+
 def verify(
     draft: dict, passages: list[Passage]
 ) -> tuple[list[PlanStep], list[NotAllowed], list[OpenQuestion], Verification]:
     by_id = dict(zip(passage_ids(len(passages)), passages))
     check = Verification()
+    debug = bool(os.environ.get("PLANNER_DEBUG"))
 
     def verified_citations(raw_items) -> list[Citation]:
         kept: list[Citation] = []
@@ -161,6 +193,8 @@ def verify(
             citation = check_citation(raw, by_id)
             if citation is None:
                 check.citations_failed += 1
+                if debug:
+                    print(f"--- citation failed: {explain_failure(raw, by_id)}", file=sys.stderr)
             else:
                 kept.append(citation)
         return kept
@@ -220,7 +254,7 @@ class Planner:
     async def plan(self, scenario: str) -> PlanResponse:
         usage = Usage()
         queries = await self._queries(scenario, usage)
-        passages = self._retrieve(queries)
+        passages = self._retrieve([scenario, *queries])  # scenario text always searched
         if not passages:
             raise PlanningError("no usable passages were retrieved for this scenario")
         draft = await self._draft(scenario, passages, usage)
@@ -261,14 +295,27 @@ class Planner:
         return [scenario]  # fall back to the scenario text itself
 
     def _retrieve(self, queries: list[str]) -> list[Passage]:
-        best: dict[tuple[str, int], tuple[float, Passage]] = {}
-        for query in queries:
-            for hit in self.retriever.search(query, k=TOP_K):
-                key = (hit.passage.doc_id, hit.passage.page)
-                if key not in best or hit.score > best[key][0]:
-                    best[key] = (hit.score, hit.passage)
-        ranked = sorted(best.values(), key=lambda item: item[0], reverse=True)
-        return [passage for _, passage in ranked[:TOP_K]]
+        """Round-robin merge: every query's best hit comes before any query's second hit,
+        so one long query cannot crowd out the others."""
+        ranked_lists = [
+            [hit.passage for hit in self.retriever.search(query, k=TOP_K)]
+            for query in dict.fromkeys(q.strip() for q in queries if q and q.strip())
+        ]
+        seen: set[tuple[str, int]] = set()
+        merged: list[Passage] = []
+        for rank in range(TOP_K):
+            for hits in ranked_lists:
+                if rank >= len(hits):
+                    continue
+                passage = hits[rank]
+                key = (passage.doc_id, passage.page)
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(passage)
+                if len(merged) == TOP_K:
+                    return merged
+        return merged
 
     async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
         ids = passage_ids(len(passages))
