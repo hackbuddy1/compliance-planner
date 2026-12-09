@@ -62,11 +62,17 @@ def classify(exc: Exception) -> tuple[int, str, str]:
 
 def build_default_planner(ledger: CostLedger) -> Planner:
     from compliance_planner.config import load_models
+    from compliance_planner.optimize import load_selection, route_order
     from compliance_planner.resilience import default_client
     from compliance_planner.retrieval import build_default_retriever
 
-    client = default_client(list(load_models().values()), ledger)  # models in order = fallback chain
-    return Planner({"query": client, "draft": client}, build_default_retriever())
+    models = load_models()
+    selection = load_selection() or {}  # config/selected.yaml from `optimize`, if present
+    clients = {
+        step: default_client([models[m] for m in route_order(list(models), selection.get(step))], ledger)
+        for step in ("query", "draft")
+    }
+    return Planner(clients, build_default_retriever())
 
 
 def create_app(
