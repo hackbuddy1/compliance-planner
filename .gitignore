@@ -3,7 +3,10 @@ __pycache__/
 *.pyc
 .env
 data/processed/
-reports/
+reports/*
+!reports/optimize.csv
+!reports/optimize_runs/
+!reports/load_test.csv
 .pytest_cache/
 *.egg-info/
 build/
