@@ -1,0 +1,5 @@
+query_model,draft_model,quality,accuracy,hallucination_rate,strict_failure_rate,doc_hit_rate,key_point_recall,cost_per_answer_usd,total_cost_usd,latency_p50_s,latency_p95_s,scenarios,errors,budget_stopped,minutes,meets_min_quality,selected
+local-medium,local-medium,0.4976,0.5217,0.1478,0.3217,0.47619047619047616,0.5873047619047619,0.000832,0.019132,63.881,221.051,23,0,False,38.0,False,False
+local-medium,local-small,0.5145,0.5217,0.1452,0.3065,0.6190476190476191,0.5,0.000268,0.00589,39.091,46.102,23,1,False,16.6,False,False
+local-small,local-medium,0.4565,0.5652,0.246,0.5,0.5238095238095238,0.35714285714285715,0.000773,0.017786,114.041,193.922,23,0,False,43.6,False,False
+local-small,local-small,0.5556,0.5652,0.25,0.5417,0.5238095238095238,0.5873047619047619,0.000258,0.005935,15.392,36.176,23,0,False,7.1,False,True

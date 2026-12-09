@@ -1,0 +1,23 @@
+selected:
+  query: local-small
+  draft: local-small
+meets_min_quality: false
+min_quality: 0.8
+metrics:
+  quality: 0.5556
+  accuracy: 0.5652
+  hallucination_rate: 0.25
+  strict_failure_rate: 0.5417
+  doc_hit_rate: 0.5238095238095238
+  key_point_recall: 0.5873047619047619
+  cost_per_answer_usd: 0.000258
+  total_cost_usd: 0.005935
+  latency_p50_s: 15.392
+  latency_p95_s: 36.176
+  scenarios: 23
+  errors: 0
+  budget_stopped: false
+  minutes: 7.1
+  meets_min_quality: false
+eval: eval\scenarios.jsonl
+generated_at: '2026-12-09T12:16:19+00:00'
