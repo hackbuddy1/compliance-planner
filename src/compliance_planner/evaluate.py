@@ -112,7 +112,7 @@ def score_one(scenario: dict, response: dict | None, latency_s: float, error: st
                  "latency_s": round(latency_s, 3)}
     if response is None:
         row.update(category_ok=0.0, doc_hit=None, key_recall=None, quality=0.0, cost_usd=0.0,
-                   claims=0, dropped=0, checked=0, failed=0, cited="")
+                   claims=0, dropped=0, checked=0, failed=0, relinked=0, cited="")
         return row
     text = answer_text(response)
     docs = cited_docs(response)
@@ -136,6 +136,7 @@ def score_one(scenario: dict, response: dict | None, latency_s: float, error: st
         dropped=int(verification.get("dropped_claims", 0)),
         checked=int(verification.get("citations_checked", 0)),
         failed=int(verification.get("citations_failed", 0)),
+        relinked=int(verification.get("citations_relinked", 0)),
         cited=";".join(sorted(docs)),
     )
     return row
@@ -175,6 +176,8 @@ def summarize(rows: list[dict]) -> dict:
         "doc_hit_rate": _mean([r["doc_hit"] for r in answered if r["doc_hit"] is not None]),
         "key_point_recall": _mean([r["key_recall"] for r in answered if r["key_recall"] is not None]),
         "hallucination_rate": round(sum(r["failed"] for r in rows) / checked, 4) if checked else 0.0,
+        "relinked_rate": round(sum(r["relinked"] for r in rows) / checked, 4) if checked else 0.0,
+        "strict_failure_rate": round(sum(r["failed"] + r["relinked"] for r in rows) / checked, 4) if checked else 0.0,
         "dropped_claim_rate": round(sum(r["dropped"] for r in rows) / claims, 4) if claims else 0.0,
         "total_cost_usd": round(sum(r["cost_usd"] for r in rows), 6),
         "cost_per_answer_usd": round(sum(r["cost_usd"] for r in rows) / max(len(answered), 1), 6),

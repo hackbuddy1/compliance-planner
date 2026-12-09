@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -26,6 +27,7 @@ PASSAGE_CHARS = 2500      # characters of each passage shown to the model
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
 REQUIRED_KEYS = ("plan", "not_allowed", "open_questions")
+ID_PREFIX = re.compile(r"^\[?p\d{1,2}\]?\s*[,:.\-]?\s*", re.IGNORECASE)  # "P5, " or "[P5] " at quote start
 
 
 def passage_ids(n: int) -> list[str]:
@@ -139,10 +141,12 @@ def _items(value) -> list[dict]:
 
 
 def _clean_quote(raw: dict) -> str:
-    return str(raw.get("quote", "")).strip().strip('"').strip()
+    quote = str(raw.get("quote", "")).strip().strip('"').strip()
+    return ID_PREFIX.sub("", quote, count=1).strip()
 
 
 def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | None:
+    """Strict check: the quote must be in the passage the model named."""
     passage = passages_by_id.get(normalize_passage_id(raw.get("passage")))
     quote = _clean_quote(raw)
     if passage is None or len(quote) < MIN_QUOTE_CHARS:
@@ -150,6 +154,22 @@ def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | 
     if match_key(quote) not in match_key(passage.text):
         return None
     return Citation(document=f"{passage.doc_id}.pdf", page=passage.page, quote=quote)
+
+
+def find_citation(raw: dict, passages_by_id: dict[str, Passage]) -> tuple[Citation | None, bool]:
+    """Strict check first. If that fails but the quote is verbatim in another sent passage,
+    cite that passage instead. Returns (citation, relinked)."""
+    citation = check_citation(raw, passages_by_id)
+    if citation is not None:
+        return citation, False
+    quote = _clean_quote(raw)
+    if len(quote) < MIN_QUOTE_CHARS:
+        return None, False
+    q = match_key(quote)
+    for passage in passages_by_id.values():
+        if q in match_key(passage.text):
+            return Citation(document=f"{passage.doc_id}.pdf", page=passage.page, quote=quote), True
+    return None, False
 
 
 def explain_failure(raw: dict, passages_by_id: dict[str, Passage]) -> str:
@@ -190,13 +210,17 @@ def verify(
         kept: list[Citation] = []
         for raw in _items(raw_items):
             check.citations_checked += 1
-            citation = check_citation(raw, by_id)
+            citation, relinked = find_citation(raw, by_id)
             if citation is None:
                 check.citations_failed += 1
                 if debug:
                     print(f"--- citation failed: {explain_failure(raw, by_id)}", file=sys.stderr)
-            else:
-                kept.append(citation)
+                continue
+            if relinked:
+                check.citations_relinked += 1
+                if debug:
+                    print(f"--- citation relinked: {explain_failure(raw, by_id)}", file=sys.stderr)
+            kept.append(citation)
         return kept
 
     plan: list[PlanStep] = []

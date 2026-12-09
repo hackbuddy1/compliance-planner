@@ -44,6 +44,7 @@ class Verification(BaseModel):
     dropped_claims: int = 0
     citations_checked: int = 0
     citations_failed: int = 0
+    citations_relinked: int = 0  
 
 
 class PlanResponse(BaseModel):
