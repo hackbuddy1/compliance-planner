@@ -5,8 +5,10 @@ import os
 import random
 import time
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Iterator
 
 from compliance_planner.config import ModelConfig
 from compliance_planner.llm import build_client
@@ -22,9 +24,10 @@ class RequestCapExceeded(Exception):
 
 
 class AllModelsFailed(Exception):
-    def __init__(self, errors: list[str]) -> None:
+    def __init__(self, errors: list[str], causes: list[LLMError] | None = None) -> None:
         super().__init__("all models failed: " + "; ".join(errors))
         self.errors = errors
+        self.causes = causes or []
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,32 @@ def load_caps() -> Caps:
         total_usd=float(os.environ.get("PLANNER_BUDGET_USD", "5.00")),
         per_request_usd=float(os.environ.get("PLANNER_MAX_REQUEST_USD", "0.05")),
     )
+
+
+@dataclass
+class RequestTally:
+    """Spend of one API request across all of its model calls."""
+
+    cap_usd: float
+    spent_usd: float = 0.0
+    reserved_usd: float = 0.0
+
+
+_request_tally: ContextVar[RequestTally | None] = ContextVar("request_tally", default=None)
+
+
+@contextmanager
+def request_scope(cap_usd: float) -> Iterator[RequestTally]:
+    """Inside this block, every reservation counts toward one per-request cap.
+
+    Each asyncio task gets its own copy of the context, so parallel requests never share a tally.
+    """
+    tally = RequestTally(cap_usd=cap_usd)
+    token = _request_tally.set(tally)
+    try:
+        yield tally
+    finally:
+        _request_tally.reset(token)
 
 
 def estimate_input_tokens(system: str, user: str) -> int:
@@ -56,31 +85,47 @@ class CostLedger:
         self._lock = asyncio.Lock()
 
     async def reserve(self, amount_usd: float) -> None:
-        if amount_usd > self.caps.per_request_usd:
+        tally = _request_tally.get()
+        if tally is None and amount_usd > self.caps.per_request_usd:
             raise RequestCapExceeded(
                 f"worst-case cost ${amount_usd:.6f} is above the per-request cap "
                 f"${self.caps.per_request_usd:.6f}"
             )
         async with self._lock:
+            if tally is not None and tally.spent_usd + tally.reserved_usd + amount_usd > tally.cap_usd:
+                raise RequestCapExceeded(
+                    f"this request could cost up to "
+                    f"${tally.spent_usd + tally.reserved_usd + amount_usd:.6f}, "
+                    f"above its cap ${tally.cap_usd:.6f}"
+                )
             if self.spent_usd + self.reserved_usd + amount_usd > self.caps.total_usd:
                 raise BudgetExceeded(
                     f"budget ${self.caps.total_usd:.2f} would be exceeded "
                     f"(spent ${self.spent_usd:.6f}, reserved ${self.reserved_usd:.6f})"
                 )
             self.reserved_usd += amount_usd
+            if tally is not None:
+                tally.reserved_usd += amount_usd
 
     async def settle(
         self, reserved_usd: float, actual_usd: float, input_tokens: int, output_tokens: int
     ) -> None:
+        tally = _request_tally.get()
         async with self._lock:
             self.reserved_usd -= reserved_usd
             self.spent_usd += actual_usd
             self.input_tokens += input_tokens
             self.output_tokens += output_tokens
+            if tally is not None:
+                tally.reserved_usd -= reserved_usd
+                tally.spent_usd += actual_usd
 
     async def release(self, reserved_usd: float) -> None:
+        tally = _request_tally.get()
         async with self._lock:
             self.reserved_usd -= reserved_usd
+            if tally is not None:
+                tally.reserved_usd -= reserved_usd
 
 
 class RateLimiter:
@@ -153,6 +198,7 @@ class ResilientClient:
         self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
     ) -> LLMResponse:
         errors: list[str] = []
+        causes: list[LLMError] = []
         extra = {} if response_format is None else {"response_format": response_format}
         input_estimate = estimate_input_tokens(system, user)
         for client, config in self.routes:
@@ -173,10 +219,11 @@ class ResilientClient:
                 return response
             except LLMError as exc:
                 errors.append(f"{config.id}: {exc}")
+                causes.append(exc)
             finally:
                 if not settled:
                     await self.ledger.release(worst_case)
-        raise AllModelsFailed(errors)
+        raise AllModelsFailed(errors, causes)
 
 
 def default_client(models: list[ModelConfig], ledger: CostLedger) -> ResilientClient:
