@@ -74,6 +74,7 @@ Written by `optimize`. Each pipeline step (`query`, `draft`) uses its selected m
 | `PLANNER_BUDGET_USD` | `5.00` | Total spend cap for the process. Requests that would exceed it fail with `budget_exceeded` |
 | `PLANNER_MAX_REQUEST_USD` | `0.05` | Cap for one API request across all of its model calls (`request_cap_exceeded`) |
 | `PLANNER_REQUEST_TIMEOUT_S` | `600` | Time limit for one plan request (`timeout`) |
+| `PLANNER_MAX_CONCURRENCY` | `2` | Plans running at once; further requests wait in a queue (waiting counts toward the timeout) |
 | `OLLAMA_URL` | `http://localhost:11434` | Model server for the local models. Docker sets it to the host |
 | `PLANNER_DEBUG` | unset | `1` prints raw model output and the reason for each failed or relinked citation |
 | `HOST`, `PORT` | `127.0.0.1`, `8000` | Address the API listens on (Docker uses `0.0.0.0`) |
@@ -178,6 +179,54 @@ python -m pytest -q client/tests    # client package
 ```
 
 No test calls a real model. Model calls are faked, and HTTP is mocked with respx.
+
+## Results
+
+All runs use local models through Ollama on a laptop CPU (qwen2.5:7b as `local-medium`, llama3.2:3b as `local-small`), with temperature 0, so repeated runs give identical output. Costs use the assumed prices from `config/models.yaml`; real spend was $0.
+
+### Model search (23 scenarios, `reports/optimize.csv`)
+
+| Query model | Draft model | Quality | Accuracy | Hallucination rate | Cost per answer | p50 latency | p95 latency |
+|---|---|---|---|---|---|---|---|
+| 7B | 7B | 0.498 | 0.522 | 0.148 | $0.000832 | 64 s | 221 s |
+| 7B | 3B | 0.515 | 0.522 | 0.145 | $0.000268 | 39 s | 46 s |
+| 3B | 7B | 0.457 | 0.565 | 0.246 | $0.000773 | 114 s | 194 s |
+| **3B** | **3B** | **0.556** | **0.565** | 0.250 | **$0.000258** | **15 s** | **36 s** |
+
+No combination reached the 0.8 quality bar, so `optimize` kept the best one (3B for both steps) and recorded `meets_min_quality: false` in `config/selected.yaml`. Compared with 7B for both steps, it costs 69% less per answer and its p95 latency is 84% lower, with slightly higher quality. The trade-off: its drafts fail the citation check about twice as often (0.25 against 0.15). The verifier drops those claims, so they lower recall instead of reaching the user, but 7B query with 3B draft (quality 0.515, hallucination rate 0.145, p95 46 s) is the safer choice if citation accuracy matters more than the last few points of quality.
+
+Weakest areas in every combination: out-of-scope questions (crypto, US stocks) and rules changed by a later document, especially the corrigendum (doc 08).
+
+### Citation verifier: what the failures really were
+
+On 3 smoke scenarios, the first version rejected 70% of citations. Diagnosing each failure showed that almost none were invented text:
+
+| Change | Hallucination rate | Cause of the failures it fixed |
+|---|---|---|
+| Schema with free-text `passage` | 1.00 (1 scenario) | Model put the passage text in the ID field |
+| `passage` limited to sent IDs (`P1` to `Pn`) | 0.70 | |
+| Strip `P5, ` prefix; relink verbatim quotes to the right passage | 0.06 (strict 0.31) | ID written inside the quote; right quote under the wrong ID (often a duplicate rule in docs 03 and 11) |
+| Strip wrapping quote marks | | Every quote of one answer wrapped in `'...'` (scenario quality 0.0 to 0.89) |
+
+Relinked citations are counted separately, and the strict failure rate counts them as failures.
+
+**A wrong answer the verifier caught.** For the API-access scenario, the model quoted: "The brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique client specific API key and static IP whitelisted by the broker to ensure identification and traceability the end user i.e. investor." It reads like real rulebook text, and almost all of it is. But no page contains it: the opening comes from doc 03 ("The brokers shall... open APIs") and the ending from docs 05 and 11 ("unique client specific API key... traceability the end user"), which word the same rule differently. The substring check rejected it, and the claim was dropped.
+
+### 25 parallel requests (`scripts/load_test.py`, `reports/load_test.csv`)
+
+| | Without a concurrency bound | With `PLANNER_MAX_CONCURRENCY=2` |
+|---|---|---|
+| Succeeded | 16 of 25 | **25 of 25** |
+| Errors | 8 timeouts (504), 1 planning error | none |
+| Wall clock | 600 s (cut off by the request timeout) | 434 s |
+| p50 / p95 latency | 150 s / 542 s | 227 s / 418 s |
+| Ledger check (sum of request costs vs server spend) | $0.004265 vs $0.005096 | $0.006489 vs $0.006489 |
+
+Without a bound, all 25 requests reached Ollama at once. Each plan slowed down, queued model calls hit the 180 s model timeout, and the resilience layer retried them and fell back to the slower 7B model, which added more load. The ledger gap in that run is the cost of model calls made for requests that then failed, which the client records as $0. With at most 2 plans running, each plan stays fast and the rest wait in a queue: throughput rose from about 1.6 to 3.5 plans per minute, every request succeeded, and the server's spend equals the sum of the request costs exactly. Latency now mostly measures queue time.
+
+### Tried and not adopted: amendment-aware retrieval
+
+Branch `experiment/amendment-retrieval`. Retrieval used the register's `amends` links to add the amending document (for example doc 08 for doc 05) to the context, marked `amends=`, with a prompt rule to follow it. Doc 08 then reached the model for every corrigendum scenario, but with 3B for both steps quality fell from 0.556 to 0.507 and key point recall from 0.587 to 0.381. The amended scenarios did not improve. So the bottleneck for amended rules is the small model's use of the text, not retrieval, and `main` keeps the baseline.
 
 ## Known limits
 
