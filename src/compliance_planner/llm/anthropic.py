@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 
 import httpx
@@ -22,7 +23,9 @@ class AnthropicClient:
         self.model_id = config.id
         self._http = http or httpx.AsyncClient(timeout=config.timeout_s)
 
-    async def complete(self, system: str, user: str, max_tokens: int = 1024) -> LLMResponse:
+    async def complete(
+        self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
+    ) -> LLMResponse:
         body = {
             "model": self.config.model,
             "max_tokens": max_tokens,  # required by this API
@@ -30,6 +33,18 @@ class AnthropicClient:
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
+        tool_name = None
+        if response_format is not None:
+            # Anthropic has no response_format. The equivalent is one forced tool call whose
+            # input_schema is the JSON schema: the model must answer with JSON matching it.
+            spec = response_format.get("json_schema", {})
+            tool_name = spec.get("name", "answer")
+            body["tools"] = [{
+                "name": tool_name,
+                "description": "Return the answer in exactly this structure.",
+                "input_schema": spec.get("schema", {"type": "object"}),
+            }]
+            body["tool_choice"] = {"type": "tool", "name": tool_name}
         headers = {
             "x-api-key": self.config.api_key(),
             "anthropic-version": ANTHROPIC_VERSION,
@@ -47,9 +62,12 @@ class AnthropicClient:
 
         raise_for_status(response)
         data = response.json()
-        text = "".join(
-            block.get("text", "") for block in data.get("content", []) if block.get("type") == "text"
-        )
+        blocks = data.get("content", [])
+        tool_inputs = [b.get("input") for b in blocks if b.get("type") == "tool_use" and b.get("name") == tool_name]
+        if tool_name and tool_inputs:
+            text = json.dumps(tool_inputs[0])  # same contract as OpenAI-compatible: JSON text
+        else:
+            text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         usage = data.get("usage") or {}
         input_tokens = int(usage.get("input_tokens", 0))
         output_tokens = int(usage.get("output_tokens", 0))
