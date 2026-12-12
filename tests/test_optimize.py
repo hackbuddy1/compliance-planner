@@ -64,3 +64,51 @@ def test_selection_and_report_round_trip(tmp_path):
     rows = read_report(tmp_path / "optimize.csv")
     assert rows[0]["quality"] == pytest.approx(0.85)
     assert rows[0]["budget_stopped"] is False
+
+# ---------- greedy search ----------
+
+from compliance_planner.optimize import greedy_search, screening_set, upgrades  # noqa: E402
+
+ORDER = ["small", "medium", "large"]  # cheapest first
+
+
+def fake_evaluator(quality: dict, cost: dict | None = None):
+    """quality[(query, draft, stage)] -> score. Records every run."""
+    calls = []
+
+    async def evaluate(combo, subset, stage):
+        key = (combo["query"], combo["draft"], stage)
+        calls.append(key)
+        return {"quality": quality.get(key, quality.get((combo["query"], combo["draft"]), 0.0)),
+                "cost_per_answer_usd": (cost or {}).get(combo["draft"], 0.0), "budget_stopped": False}
+
+    return evaluate, calls
+
+
+def test_upgrades_move_one_step_to_the_next_model():
+    assert upgrades({"query": "small", "draft": "small"}, ORDER) == [
+        {"query": "medium", "draft": "small"}, {"query": "small", "draft": "medium"}]
+    assert upgrades({"query": "large", "draft": "large"}, ORDER) == []
+
+
+def test_screening_set_is_stratified():
+    rows = [{"id": f"s{i}", "category": c} for i, c in enumerate("aaabbbcc")]
+    assert [r["id"] for r in screening_set(rows, 2)] == ["s0", "s1", "s3", "s4", "s6", "s7"]
+
+
+async def test_greedy_stops_at_first_combination_that_passes_without_running_every_one():
+    quality = {("small", "small"): 0.5, ("medium", "small"): 0.6, ("small", "medium"): 0.85}
+    evaluate, calls = fake_evaluator(quality)
+    await greedy_search(evaluate, ["full set"], ["subset"], ORDER, 0.8)
+    full_runs = [c for c in calls if c[2] == "full"]
+    assert full_runs == [("small", "medium", "full")]       # only the winner runs on the full set
+    assert len({c[:2] for c in calls}) == 3                  # 3 of the 9 combinations ever touched
+
+
+async def test_greedy_runs_best_screened_combination_fully_when_bar_is_never_met():
+    quality = {("small", "small"): 0.3, ("medium", "small"): 0.4, ("small", "medium"): 0.5,
+               ("medium", "medium"): 0.55, ("large", "medium"): 0.6, ("medium", "large"): 0.7,
+               ("large", "large"): 0.65}
+    evaluate, calls = fake_evaluator(quality)
+    await greedy_search(evaluate, ["full set"], ["subset"], ORDER, 0.8)
+    assert [c for c in calls if c[2] == "full"] == [("medium", "large", "full")]

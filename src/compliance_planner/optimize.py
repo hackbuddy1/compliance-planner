@@ -17,8 +17,8 @@ STEPS = ("query", "draft")
 SELECTED_PATH = Path("config/selected.yaml")
 REPORT_PATH = Path("reports/optimize.csv")
 COLUMNS = [
-    "query_model", "draft_model", "quality", "accuracy", "hallucination_rate", "strict_failure_rate",
-    "doc_hit_rate", "key_point_recall", "cost_per_answer_usd", "total_cost_usd",
+    "query_model", "draft_model", "stage", "quality", "accuracy", "hallucination_rate", "unsupported_claim_rate",
+    "quote_failure_rate", "citation_recall", "key_point_recall", "cost_per_answer_usd", "total_cost_usd",
     "latency_p50_s", "latency_p95_s", "scenarios", "errors", "budget_stopped", "minutes",
     "meets_min_quality", "selected",
 ]
@@ -81,8 +81,8 @@ def write_report(results: list[dict], path: Path) -> None:
 def read_report(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    numeric = {"quality", "accuracy", "hallucination_rate", "strict_failure_rate", "doc_hit_rate",
-               "key_point_recall", "cost_per_answer_usd", "total_cost_usd", "latency_p50_s",
+    numeric = {"quality", "accuracy", "hallucination_rate", "unsupported_claim_rate", "quote_failure_rate",
+               "citation_recall", "key_point_recall", "cost_per_answer_usd", "total_cost_usd", "latency_p50_s",
                "latency_p95_s", "minutes"}
     rows = []
     with open(path, encoding="utf-8") as f:
@@ -110,6 +110,59 @@ class ScopedPlanner:
             return await self.inner.plan(scenario)
 
 
+def screening_set(scenarios: list[dict], per_category: int) -> list[dict]:
+    """A small stratified subset: the first `per_category` scenarios of each category."""
+    picked, counts = [], {}
+    for s in scenarios:
+        if counts.get(s["category"], 0) < per_category:
+            picked.append(s)
+            counts[s["category"]] = counts.get(s["category"], 0) + 1
+    return picked
+
+
+def upgrades(combo: dict[str, str], order: list[str]) -> list[dict[str, str]]:
+    """Neighbours of a combination: one step moved to the next more expensive model."""
+    out = []
+    for step in STEPS:
+        i = order.index(combo[step])
+        if i + 1 < len(order):
+            out.append({**combo, step: order[i + 1]})
+    return out
+
+
+async def greedy_search(evaluate, scenarios: list[dict], subset: list[dict], order: list[str],
+                        min_quality: float) -> None:
+    """Greedy upgrade search. Start with the cheapest model for every step and screen it on a small
+    stratified subset. While below the bar, try each one-step upgrade (one step moved to the next more
+    expensive model) on the subset and keep the best. A combination that clears the bar on the subset
+    is confirmed on the full set. If nothing is confirmed, the best screened combination gets one full run.
+    `evaluate(combo, scenarios, stage)` runs the eval (or returns its cached summary row)."""
+    current = {step: order[0] for step in STEPS}
+    screened: list[tuple[dict, dict]] = []
+    while True:
+        row = await evaluate(current, subset, "screen")
+        screened.append((row, current))
+        if row["budget_stopped"]:
+            return
+        if row["quality"] >= min_quality:
+            full = await evaluate(current, scenarios, "full")
+            if full["quality"] >= min_quality or full["budget_stopped"]:
+                return
+        options = upgrades(current, order)
+        if not options:
+            break
+        scored = []
+        for combo in options:
+            r = await evaluate(combo, subset, "screen")
+            screened.append((r, combo))
+            if r["budget_stopped"]:
+                return
+            scored.append((r, combo))
+        current = max(scored, key=lambda rc: (rc[0]["quality"], -rc[0]["cost_per_answer_usd"]))[1]
+    best_row, best_combo = max(screened, key=lambda rc: (rc[0]["quality"], -rc[0]["cost_per_answer_usd"]))
+    await evaluate(best_combo, scenarios, "full")
+
+
 async def optimize(args: argparse.Namespace, scenarios: list[dict]) -> int:
     from compliance_planner.config import load_models
     from compliance_planner.llm import build_client
@@ -123,19 +176,20 @@ async def optimize(args: argparse.Namespace, scenarios: list[dict]) -> int:
     if unknown:
         print(f"unknown model ids: {unknown}; known: {list(models)}", file=sys.stderr)
         return 2
+    price = lambda m: models[m].price_per_million_tokens.input + models[m].price_per_million_tokens.output
+    order = sorted(model_ids, key=price)  # cheapest first
 
     caps = load_caps()
     ledger = CostLedger(Caps(total_usd=args.budget_usd, per_request_usd=caps.per_request_usd))
     retriever = build_default_retriever()
-    results = read_report(args.out) if args.resume else []
-    done = {(r["query_model"], r["draft_model"]) for r in results}
+    results: list[dict] = read_report(args.out) if args.resume else []
+    cache = {(r["query_model"], r["draft_model"], r.get("stage", "full")): r for r in results}
 
-    for combo in combinations(model_ids):
-        key = (combo["query"], combo["draft"])
-        if key in done:
-            print(f"=== skip query={key[0]} draft={key[1]} (already in report)", file=sys.stderr)
-            continue
-        print(f"=== query={key[0]} draft={key[1]} on {len(scenarios)} scenarios", file=sys.stderr, flush=True)
+    async def evaluate(combo: dict[str, str], subset: list[dict], stage: str) -> dict:
+        key = (combo["query"], combo["draft"], stage)
+        if key in cache:
+            return cache[key]
+        print(f"=== [{stage}] query={key[0]} draft={key[1]} on {len(subset)} scenarios", file=sys.stderr, flush=True)
         limiters: dict = {}  # if both steps use the same model, they share its rate limit
         clients = {
             step: ResilientClient([(build_client(models[mid]), models[mid])], ledger, limiters=limiters)
@@ -143,35 +197,43 @@ async def optimize(args: argparse.Namespace, scenarios: list[dict]) -> int:
         }
         planner = ScopedPlanner(Planner(clients, retriever), caps.per_request_usd)
         start = time.perf_counter()
-        rows = await run_eval(planner, scenarios, args.concurrency)
-        write_csv(rows, args.out.parent / "optimize_runs" / f"{key[0]}__{key[1]}.csv")
+        rows = await run_eval(planner, subset, args.concurrency)
+        write_csv(rows, args.out.parent / "optimize_runs" / f"{stage}__{key[0]}__{key[1]}.csv")
         summary = summarize(rows)
         result = {
-            "query_model": key[0],
-            "draft_model": key[1],
+            "query_model": key[0], "draft_model": key[1], "stage": stage,
             **{k: summary.get(k) for k in COLUMNS if k in summary},
             "budget_stopped": any(r["error"].startswith("BudgetExceeded") for r in rows),
             "minutes": round((time.perf_counter() - start) / 60, 1),
         }
         results.append(result)
-        write_report(results, args.out)  # saved after every combination, so --resume can continue
+        cache[key] = result
+        write_report(results, args.out)  # saved after every run, so --resume can continue
         print(f"    quality={result['quality']} cost/answer=${result['cost_per_answer_usd']} "
               f"p95={result['latency_p95_s']}s minutes={result['minutes']}", file=sys.stderr, flush=True)
-        if result["budget_stopped"]:
-            print("budget exhausted, stopping the search", file=sys.stderr)
-            break
+        return result
 
-    if not results:
-        print("no results", file=sys.stderr)
+    if args.strategy == "grid":  # every combination on the full set (the old behaviour, for comparison)
+        for combo in combinations(model_ids):
+            if (await evaluate(combo, scenarios, "full"))["budget_stopped"]:
+                break
+    else:
+        await greedy_search(evaluate, scenarios, screening_set(scenarios, args.screen_per_category),
+                            order, args.min_quality)
+
+    finals = [r for r in results if r.get("stage", "full") == "full"]
+    if not finals:
+        print("no full-set results", file=sys.stderr)
         return 1
-    best, meets = choose(results, args.min_quality)
+    best, meets = choose(finals, args.min_quality)
     for r in results:
         r["meets_min_quality"] = r["quality"] >= args.min_quality
         r["selected"] = r is best
     write_report(results, args.out)
     write_selection(args.selected, best, meets, args.min_quality, args.eval)
-    print(f"selected query={best['query_model']} draft={best['draft_model']} "
-          f"quality={best['quality']} meets_min_quality={meets}")
+    runs = len([r for r in results if r.get("stage") == "screen"])
+    print(f"selected query={best['query_model']} draft={best['draft_model']} quality={best['quality']} "
+          f"meets_min_quality={meets} ({runs} screening runs, {len(finals)} full runs)")
     print(f"wrote {args.out} and {args.selected}")
     return 0
 
@@ -187,7 +249,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--out", type=Path, default=REPORT_PATH)
     parser.add_argument("--selected", type=Path, default=SELECTED_PATH)
-    parser.add_argument("--resume", action="store_true", help="skip combinations already in --out")
+    parser.add_argument("--resume", action="store_true", help="skip runs already in --out")
+    parser.add_argument("--strategy", choices=["greedy", "grid"], default="greedy",
+                        help="greedy: screen on a subset, upgrade one step at a time (default); grid: every combination")
+    parser.add_argument("--screen-per-category", type=int, default=2,
+                        help="scenarios per category in the screening subset")
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
