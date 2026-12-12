@@ -91,7 +91,7 @@ def cited_docs(response: dict) -> set[str]:
     for section in ("plan", "not_allowed"):
         for item in response.get(section, []):
             for citation in item.get("citations", []):
-                docs.add(str(citation.get("document", "")).removesuffix(".pdf"))
+                docs.add(str(citation.get("document", "")).removesuffix(".docx").removesuffix(".pdf"))  # file name -> doc id
     return docs
 
 

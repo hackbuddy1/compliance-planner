@@ -13,7 +13,6 @@ RUN pip install .
 
 COPY config ./config
 COPY data/raw ./data/raw
-COPY data/converted ./data/converted
 
 # Build data/processed/pages.jsonl inside the image from the committed source documents.
 RUN python -m compliance_planner.ingest

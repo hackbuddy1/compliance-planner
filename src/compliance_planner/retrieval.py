@@ -28,7 +28,12 @@ class Passage:
     doc_id: str
     page: int
     text: str
-    status: str  
+    status: str
+    file: str = ""  # the given file name (citations name it); empty in some tests
+
+    @property
+    def cite_name(self) -> str:
+        return self.file or f"{self.doc_id}.pdf"
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,7 @@ def load_passages(pages_path: Path, register: dict[str, DocEntry]) -> list[Passa
         entry = register.get(row["doc_id"])
         if entry is None or entry.status == "superseded":
             continue  
-        passages.append(Passage(row["doc_id"], row["page"], row["text"], entry.status))
+        passages.append(Passage(row["doc_id"], row["page"], row["text"], entry.status, row.get("file", "")))
     return passages
 
 

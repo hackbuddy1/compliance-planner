@@ -12,7 +12,7 @@ Given a scenario, `POST /v1/plan` returns:
 
 ## How it works
 
-1. **Ingestion** (`ingest.py`): 16 source documents (14 PDFs, 2 Word files converted to PDF) become 599 page records in `data/processed/pages.jsonl`.
+1. **Ingestion** (`ingest.py`): 16 source documents (14 PDFs and 2 Word files, read as given) become 599 page records in `data/processed/pages.jsonl`. Word pages are split where the .docx itself records a page break, so citations to docs 06 and 07 name the given .docx file and use page numbers a reader sees in Word.
 2. **Document register** (`config/doc_register.yaml`): status of each document (in force, superseded, non-binding), supersession links and amendments. Superseded documents are never retrieved.
 3. **Query generation**: a model writes 3 short search queries for the scenario.
 4. **Retrieval** (`retrieval.py`): BM25 keyword search over in-force and non-binding pages. The scenario text itself is always one of the queries, and results are merged round-robin so every query contributes. Top 6 pages go to the draft step.
@@ -241,7 +241,7 @@ Branch `experiment/amendment-retrieval`. Retrieval used the register's `amends` 
 
 ```
 config/          models.yaml, selected.yaml, doc_register.yaml, prompts/
-data/raw/        source documents        data/converted/  PDF copies of docs 06 and 07
+data/raw/        the 16 given documents (14 PDF, 2 Word)
 src/compliance_planner/
   ingest.py      PDF pages to JSONL          register.py   document register
   retrieval.py   BM25 search                 llm/          OpenAI-compatible and Anthropic clients

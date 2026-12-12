@@ -135,6 +135,11 @@ def normalize_passage_id(value) -> str:
     return str(value or "").strip().strip("[]").strip().upper()
 
 
+def cite_name(passage) -> str:
+    """The given file a citation names (e.g. the .docx for docs 06 and 07)."""
+    return getattr(passage, "file", "") or f"{passage.doc_id}.pdf"
+
+
 def _items(value) -> list[dict]:
     if not isinstance(value, list):
         return []
@@ -155,7 +160,7 @@ def check_citation(raw: dict, passages_by_id: dict[str, Passage]) -> Citation | 
         return None
     if match_key(quote) not in match_key(passage.text):
         return None
-    return Citation(document=f"{passage.doc_id}.pdf", page=passage.page, quote=quote)
+    return Citation(document=cite_name(passage), page=passage.page, quote=quote)
 
 
 def find_citation(raw: dict, passages_by_id: dict[str, Passage]) -> tuple[Citation | None, bool]:
@@ -170,7 +175,7 @@ def find_citation(raw: dict, passages_by_id: dict[str, Passage]) -> tuple[Citati
     q = match_key(quote)
     for passage in passages_by_id.values():
         if q in match_key(passage.text):
-            return Citation(document=f"{passage.doc_id}.pdf", page=passage.page, quote=quote), True
+            return Citation(document=cite_name(passage), page=passage.page, quote=quote), True
     return None, False
 
 
@@ -346,7 +351,7 @@ class Planner:
     async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
         ids = passage_ids(len(passages))
         blocks = [
-            f"[{pid}] document={p.doc_id}.pdf page={p.page} status={p.status}\n"
+            f"[{pid}] document={cite_name(p)} page={p.page} status={p.status}\n"
             f"{p.text[:PASSAGE_CHARS]}"
             for pid, p in zip(ids, passages)
         ]
