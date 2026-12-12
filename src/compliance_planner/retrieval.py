@@ -19,8 +19,19 @@ STOPWORDS = frozenset(
 )
 
 
+STEM_SUFFIXES = ("ations", "ation", "ingly", "edly", "ing", "ies", "ied", "ly", "ed", "es", "s")
+
+
+def stem(word: str) -> str:
+    """Light suffix stripping, so 'directly' matches 'direct' and 'orders' matches 'order'."""
+    for suffix in STEM_SUFFIXES:
+        if len(word) > len(suffix) + 3 and word.endswith(suffix):
+            return word[: -len(suffix)] + ("y" if suffix in ("ies", "ied") else "")
+    return word
+
+
 def tokenize(text: str) -> list[str]:
-    return [token for token in WORD.findall(text.lower()) if token not in STOPWORDS]
+    return [stem(token) for token in WORD.findall(text.lower()) if token not in STOPWORDS]
 
 
 @dataclass(frozen=True)

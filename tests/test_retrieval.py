@@ -15,7 +15,7 @@ def retriever():
 
 
 def test_tokenize_lowercases_and_drops_stopwords():
-    assert tokenize("The Static IP is required") == ["static", "ip", "required"]
+    assert tokenize("The Static IP is required") == ["static", "ip", "requir"]  # light stemming
 
 
 @pytest.mark.parametrize(
