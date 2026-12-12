@@ -222,7 +222,8 @@ def summarize(rows: list[dict]) -> dict:
 
 # ---------- running ----------
 
-async def run_eval(planner, scenarios: list[dict], concurrency: int = 1) -> list[dict]:
+async def run_eval(planner, scenarios: list[dict], concurrency: int = 1,
+                   answers_dir: Path | None = None) -> list[dict]:
     semaphore = asyncio.Semaphore(concurrency)
 
     async def one(scenario: dict) -> dict:
@@ -230,7 +231,14 @@ async def run_eval(planner, scenarios: list[dict], concurrency: int = 1) -> list
             start = time.perf_counter()
             try:
                 response = await planner.plan(scenario["scenario"])
-                row = score_one(scenario, response.model_dump(), time.perf_counter() - start)
+                answer = response.model_dump()
+                row = score_one(scenario, answer, time.perf_counter() - start)
+                if answers_dir is not None:  # the full answer, every citation included
+                    answers_dir.mkdir(parents=True, exist_ok=True)
+                    record = {"id": scenario["id"], "scenario": scenario["scenario"], "answer": answer,
+                              "score": {k: row[k] for k in ("quality", "category_ok", "citation_recall", "key_recall")}}
+                    (answers_dir / f"{scenario['id']}.json").write_text(
+                        json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
             except Exception as exc:  # a failed scenario scores 0 but the run continues
                 row = score_one(scenario, None, time.perf_counter() - start, f"{type(exc).__name__}: {exc}")
             print(f"[{row['id']}] quality={row['quality']} latency={row['latency_s']}s {row['error']}",
@@ -256,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--answers", type=Path, default=None, help="folder to save each full answer as JSON")
     args = parser.parse_args(argv)
 
     scenarios = load_scenarios(args.eval)
@@ -280,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
 
     load_dotenv()
     planner = build_default_planner(CostLedger(load_caps()))
-    rows = asyncio.run(run_eval(planner, scenarios, args.concurrency))
+    rows = asyncio.run(run_eval(planner, scenarios, args.concurrency, args.answers))
     summary = summarize(rows)
     write_csv(rows, args.out)
     summary_path = args.out.with_name(args.out.stem + "_summary.json")

@@ -133,3 +133,12 @@ async def test_run_eval_keeps_going_after_a_failure():
     rows = await run_eval(FakePlanner(), [good, bad], concurrency=2)
     assert rows[0]["key_recall"] == 1.0
     assert rows[1]["error"].startswith("RuntimeError")
+
+async def test_run_eval_saves_full_answers(tmp_path):
+    import json as _json
+
+    good = scenario(points=("static ip",))
+    await run_eval(FakePlanner(), [good], answers_dir=tmp_path / "answers")
+    saved = _json.loads((tmp_path / "answers" / "t1.json").read_text(encoding="utf-8"))
+    assert saved["answer"]["plan"][0]["citations"][0]["page"] == 1
+    assert "quality" in saved["score"]
