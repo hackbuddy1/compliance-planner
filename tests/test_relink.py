@@ -115,3 +115,16 @@ def test_prohibition_written_as_plan_step_is_reported_as_not_allowed():
     plan, not_allowed, _, check = verify(draft, [rule])
     assert plan == [] and check.restrictions_moved == 1
     assert not_allowed[0].alternative == "Use limit orders instead."
+
+
+def test_not_allowed_claim_is_checked_with_its_alternative():
+    from compliance_planner.planner import verify
+    from compliance_planner.retrieval import Passage
+    page = Passage("05", 11, "System shall authenticate client access to API /Algo Provider through two factor authentication.", "in_force")
+    draft = {"plan": [], "open_questions": [], "not_allowed": [{
+        "what": "API logins to use only a password, with no second factor",
+        "alternative": "System shall authenticate client access to API through two factor authentication",
+        "citations": [{"passage": "P1", "quote": "System shall authenticate client access to API /Algo Provider through two factor authentication."}],
+    }]}
+    _, not_allowed, _, check = verify(draft, [page])
+    assert len(not_allowed) == 1 and check.unsupported_claims == 0

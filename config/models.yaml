@@ -15,3 +15,13 @@ models:
     price_per_million_tokens: {input: 0.06, output: 0.06}
     limits: {requests_per_minute: 600, tokens_per_minute: 1000000}
     timeout_s: 180
+  - id: gemini-lite
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite
+    price_per_million_tokens: {input: 0.30, output: 2.50}
+    limits: {requests_per_minute: 12, tokens_per_minute: 200000}
+    timeout_s: 120
+    min_output_tokens: 8192
+    extra_body: {reasoning_effort: low}

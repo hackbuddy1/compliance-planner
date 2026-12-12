@@ -36,6 +36,11 @@ class ModelConfig(BaseModel):
     price_per_million_tokens: Price
     limits: Limits
     timeout_s: float = Field(default=60, gt=0)
+    # Thinking models (e.g. Gemini 3) count their reasoning against max_tokens, so a small budget
+    # leaves an empty or cut-off answer. min_output_tokens raises the budget sent to the API;
+    # extra_body adds provider options such as {"reasoning_effort": "low"}.
+    min_output_tokens: int = Field(default=0, ge=0)
+    extra_body: dict = Field(default_factory=dict)
 
     def api_key(self) -> str:
         value = os.environ.get(self.api_key_env)

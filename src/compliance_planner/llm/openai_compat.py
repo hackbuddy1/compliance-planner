@@ -26,11 +26,12 @@ class OpenAICompatClient:
         body = {
             "model": self.config.model,
             "temperature": 0,
-            "max_tokens": max_tokens,
+            "max_tokens": max(max_tokens, self.config.min_output_tokens),
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
+            **self.config.extra_body,
         }
         if response_format is not None:
             body["response_format"] = response_format

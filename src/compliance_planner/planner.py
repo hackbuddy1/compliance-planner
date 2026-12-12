@@ -23,7 +23,7 @@ from compliance_planner.schemas import (
 from compliance_planner.text import normalize_text
 
 PROMPT_DIR = Path("config/prompts")
-TOP_K = 12                # pages sent to the draft model
+TOP_K = int(os.environ.get("PLANNER_TOP_K", "12"))  # pages sent to the draft model; 12 suits small local models
 MAX_AMENDMENT_PAGES = 3   # pages from amending documents added to the TOP_K set
 SCOPE_OVERRIDE_SCORE = 20.0  # a search match this strong means the rulebooks do cover the scenario
 EXCERPT_CHARS = 900       # characters of each page shown: its sentences that best match the searches
@@ -157,6 +157,7 @@ SUPPORT_STOPWORDS = frozenset(
     "under over upon about after before between within without".split()
 )
 ALIASES = (("two-factor", "twofactor"), ("two factor", "twofactor"), ("2fa", "twofactor"),
+           ("second factor", "twofactor"),
            ("algorithmic", "algo"), ("algorithms", "algo"), ("algorithm", "algo"))
 RESTRICTION_WORDS = re.compile(
     r"\b(not|no|only|prohibit\w*|restrict\w*|cannot|discontinued|disallow\w*|mandatory|must|required|shall)\b"
@@ -420,7 +421,10 @@ def verify(
     for raw in _items(draft.get("not_allowed")):
         check.claims += 1
         what, alternative = str(raw.get("what", "")), str(raw.get("alternative", ""))
-        citations = supporting(verified_citations(raw.get("citations"), what), what, "not_allowed")
+        # The forbidden action and its compliant alternative together are what the citation must back:
+        # the rule usually states the alternative ("must use two factor"), not the banned action itself.
+        claim = f"{what} {alternative}".strip()
+        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "not_allowed")
         if citations:
             citations, relies_on = apply_amendments(add_evidence(citations, what), f"{what} {alternative}")
             not_allowed.append(NotAllowed(what=what, alternative=alternative, citations=citations, relies_on=relies_on))

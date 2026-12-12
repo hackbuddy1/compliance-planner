@@ -1,6 +1,6 @@
 selected:
-  query: local-medium
-  draft: local-small
+  query: gemini-lite
+  draft: gemini-lite
 meets_min_quality: false
 min_quality: 0.8
 metrics:
