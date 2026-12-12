@@ -182,6 +182,7 @@ class ResilientClient:
         ledger: CostLedger,
         attempts: int = 3,
         base_delay: float = 1.0,
+        limiters: dict[str, RateLimiter] | None = None,
     ) -> None:
         if not routes:
             raise ValueError("at least one model is required")
@@ -189,10 +190,14 @@ class ResilientClient:
         self.ledger = ledger
         self.attempts = attempts
         self.base_delay = base_delay
-        self.limiters = {
-            config.id: RateLimiter(config.limits.requests_per_minute, config.limits.tokens_per_minute)
-            for _, config in routes
-        }
+        # One limiter per model id. Pass the same `limiters` dict to every client that can call a
+        # model (for example the query and draft steps), so a model's limit holds across all of them.
+        self.limiters = limiters if limiters is not None else {}
+        for _, config in routes:
+            if config.id not in self.limiters:
+                self.limiters[config.id] = RateLimiter(
+                    config.limits.requests_per_minute, config.limits.tokens_per_minute
+                )
 
     async def complete(
         self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
@@ -220,11 +225,18 @@ class ResilientClient:
             except LLMError as exc:
                 errors.append(f"{config.id}: {exc}")
                 causes.append(exc)
+            except Exception as exc:  # an adapter bug must not crash the request: try the next model
+                errors.append(f"{config.id}: unexpected {type(exc).__name__}: {exc}")
+                causes.append(LLMError(str(exc)))
             finally:
                 if not settled:
                     await self.ledger.release(worst_case)
         raise AllModelsFailed(errors, causes)
 
 
-def default_client(models: list[ModelConfig], ledger: CostLedger) -> ResilientClient:
-    return ResilientClient([(build_client(m), m) for m in models], ledger)
+def default_client(
+    models: list[ModelConfig],
+    ledger: CostLedger,
+    limiters: dict[str, RateLimiter] | None = None,
+) -> ResilientClient:
+    return ResilientClient([(build_client(m), m) for m in models], ledger, limiters=limiters)

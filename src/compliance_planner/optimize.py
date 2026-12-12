@@ -136,8 +136,9 @@ async def optimize(args: argparse.Namespace, scenarios: list[dict]) -> int:
             print(f"=== skip query={key[0]} draft={key[1]} (already in report)", file=sys.stderr)
             continue
         print(f"=== query={key[0]} draft={key[1]} on {len(scenarios)} scenarios", file=sys.stderr, flush=True)
+        limiters: dict = {}  # if both steps use the same model, they share its rate limit
         clients = {
-            step: ResilientClient([(build_client(models[mid]), models[mid])], ledger)
+            step: ResilientClient([(build_client(models[mid]), models[mid])], ledger, limiters=limiters)
             for step, mid in combo.items()
         }
         planner = ScopedPlanner(Planner(clients, retriever), caps.per_request_usd)

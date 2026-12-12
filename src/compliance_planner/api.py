@@ -46,7 +46,7 @@ def classify(exc: Exception) -> tuple[int, str, str]:
         return 402, "request_cap_exceeded", str(exc)
     if isinstance(exc, BudgetExceeded):
         return 402, "budget_exceeded", str(exc)
-    if isinstance(exc, TimeoutError):
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):  # distinct classes before Python 3.11
         return 504, "timeout", "the plan took longer than the request timeout"
     if isinstance(exc, AllModelsFailed):
         causes = exc.causes
@@ -68,8 +68,11 @@ def build_default_planner(ledger: CostLedger) -> Planner:
 
     models = load_models()
     selection = load_selection() or {}  # config/selected.yaml from `optimize`, if present
+    limiters: dict = {}  # shared by both steps: one rate limit per model, not one per step
     clients = {
-        step: default_client([models[m] for m in route_order(list(models), selection.get(step))], ledger)
+        step: default_client(
+            [models[m] for m in route_order(list(models), selection.get(step))], ledger, limiters
+        )
         for step in ("query", "draft")
     }
     return Planner(clients, build_default_retriever())
