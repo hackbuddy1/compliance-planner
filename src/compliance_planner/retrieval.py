@@ -59,10 +59,33 @@ def load_passages(pages_path: Path, register: dict[str, DocEntry]) -> list[Passa
     return passages
 
 
+def amendment_maps(register: dict[str, DocEntry]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """From the register's `amends` links, return (amended_by, amends_of).
+    amended_by["05"] == ["08"] means doc 08 amends doc 05. Superseded amenders are ignored."""
+    amended_by: dict[str, list[str]] = {}
+    amends_of: dict[str, list[str]] = {}
+    for doc_id, entry in register.items():
+        if entry.status == "superseded":
+            continue
+        targets = list(getattr(entry, "amends", None) or [])
+        if targets:
+            amends_of[doc_id] = targets
+        for target in targets:
+            amended_by.setdefault(target, []).append(doc_id)
+    return amended_by, amends_of
+
+
 class BM25Retriever:
-    def __init__(self, passages: list[Passage]) -> None:
+    def __init__(
+        self,
+        passages: list[Passage],
+        amended_by: dict[str, list[str]] | None = None,
+        amends_of: dict[str, list[str]] | None = None,
+    ) -> None:
         self.passages = passages
         self.index = BM25Okapi([tokenize(p.text) for p in passages])
+        self.amended_by = amended_by or {}  # "05..." -> ["08..."]: doc 08 amends doc 05
+        self.amends_of = amends_of or {}    # "08..." -> ["05...", "06..."]
 
     def search(self, query: str, k: int = 5) -> list[Hit]:
         terms = tokenize(query)
@@ -72,10 +95,21 @@ class BM25Retriever:
         best = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
         return [Hit(self.passages[i], float(scores[i])) for i in best if scores[i] > 0]
 
+    def search_in(self, query: str, doc_ids: set[str], k: int = 1) -> list[Hit]:
+        """Best pages for the query, restricted to the given documents."""
+        terms = tokenize(query)
+        if not terms:
+            return []
+        scores = self.index.get_scores(terms)
+        allowed = [i for i, p in enumerate(self.passages) if p.doc_id in doc_ids]
+        best = sorted(allowed, key=lambda i: scores[i], reverse=True)[:k]
+        return [Hit(self.passages[i], float(scores[i])) for i in best if scores[i] > 0]
+
 
 def build_default_retriever(pages_path: Path = PAGES_PATH) -> BM25Retriever:
     register = load_register(DEFAULT_PATH)
-    return BM25Retriever(load_passages(pages_path, register))
+    amended_by, amends_of = amendment_maps(register)
+    return BM25Retriever(load_passages(pages_path, register), amended_by, amends_of)
 
 
 def main() -> None:

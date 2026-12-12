@@ -53,14 +53,18 @@ def test_scenario_file_meets_assignment_minimums():
     assert counts["amended"] >= 2
 
 
-def test_score_counts_key_points_and_doc_hit():
-    s = scenario(points=("static ip", "oauth"))
+def test_score_counts_key_points_and_citations():
+    s = scenario(points=("static ip", "oauth")) | {"expected_citations": [
+        {"label": "static ip rule", "any": [{"doc": NEW, "page": 1, "quote": "static IP"}]},
+        {"label": "2fa rule", "any": [{"doc": NEW, "page": 9, "quote": "2FA"}]},
+    ]}
     r = response(plan=[("Use a static IP", NEW, "access only through static IP")])
     row = score_one(s, r, 1.5)
     assert row["category_ok"] == 1.0
     assert row["doc_hit"] == 1.0
     assert row["key_recall"] == 0.5
-    assert row["quality"] == pytest.approx((1 + 1 + 0.5) / 3, abs=1e-4)
+    assert row["citation_recall"] == 0.5  # cites page 1, not page 9
+    assert row["quality"] == pytest.approx((1 + 0.5 + 0.5) / 3, abs=1e-4)
 
 
 def test_amended_fails_when_replaced_document_is_cited():
@@ -95,7 +99,7 @@ def test_summary_hallucination_rate_and_cost():
         score_one(s, None, 9.0, "boom"),
     ]
     summary = summarize(rows)
-    assert summary["hallucination_rate"] == 0.25
+    assert summary["quote_failure_rate"] == 0.25  # failed citations / citations checked
     assert summary["errors"] == 1
     assert summary["cost_per_answer_usd"] == pytest.approx(0.01)
     assert summary["latency_p95_s"] == 3.0  # failed requests are left out of latency

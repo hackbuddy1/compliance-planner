@@ -23,6 +23,7 @@ from compliance_planner.text import normalize_text
 
 PROMPT_DIR = Path("config/prompts")
 TOP_K = 6
+MAX_AMENDMENT_PAGES = 2  # pages from amending documents added to the TOP_K set
 PASSAGE_CHARS = 2500      # characters of each passage shown to the model
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
@@ -135,6 +136,60 @@ def normalize_passage_id(value) -> str:
     return str(value or "").strip().strip("[]").strip().upper()
 
 
+# ---------- does the quote back the claim? ----------
+# A quote can be real (found on the page) and still not support the claim it is attached to.
+# This check is deliberately simple and explainable: shared content terms, plus two modal rules.
+SUPPORT_STOPWORDS = frozenset(
+    "the and for are was were with that this these those from into onto than then there their they them "
+    "such shall must will would should could may might can also any all each other only more most per via "
+    "been being have has had not nor but its it's his her our your who whom which what when where why how "
+    "under over upon about after before between within without".split()
+)
+ALIASES = (("two-factor", "twofactor"), ("two factor", "twofactor"), ("2fa", "twofactor"),
+           ("algorithmic", "algo"), ("algorithms", "algo"), ("algorithm", "algo"))
+RESTRICTION_WORDS = re.compile(
+    r"\b(not|no|only|prohibit\w*|restrict\w*|cannot|discontinued|disallow\w*|mandatory|must|required|shall)\b"
+)
+STRONG_WORDS = re.compile(r"\b(must|mandatory|required|requires|only|shall|prohibited)\b")
+MIN_SHARED_TERMS = 2
+MIN_SHARED_RATIO = 0.3
+AMENDMENT_MIN_TERMS = 3  # an amending sentence must share this many terms with the claim to replace it
+
+
+def _stem(word: str) -> str:
+    for suffix in ("ing", "ed", "es", "s"):
+        if len(word) > 5 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
+def content_terms(text: str) -> set[str]:
+    lowered = match_key(text)
+    for phrase, alias in ALIASES:
+        lowered = lowered.replace(phrase, alias)
+    return {_stem(w) for w in re.findall(r"[a-z0-9]+", lowered) if len(w) >= 3 and w not in SUPPORT_STOPWORDS}
+
+
+def unsupported_reason(claim: str, quote: str, kind: str) -> str | None:
+    """None if the quote backs the claim, otherwise a short reason. kind is 'plan' or 'not_allowed'."""
+    claim_terms, quote_terms = content_terms(claim), content_terms(quote)
+    shared = claim_terms & quote_terms
+    if len(shared) < MIN_SHARED_TERMS and (not claim_terms or len(shared) / len(claim_terms) < MIN_SHARED_RATIO):
+        return f"quote shares too few terms with the claim ({sorted(shared)})"
+    quote_l, claim_l = match_key(quote), match_key(claim)
+    if kind == "not_allowed" and not RESTRICTION_WORDS.search(quote_l):
+        return "claims a restriction but the quote states none"
+    if kind == "plan" and STRONG_WORDS.search(claim_l) and re.search(r"\bmay\b", quote_l) \
+            and not STRONG_WORDS.search(quote_l):
+        return "claim says must where the quote only says may"
+    return None
+
+
+def sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.;])\s+", text)
+    return [s.strip() for s in parts if 30 <= len(s.strip()) <= 400]
+
+
 def cite_name(passage) -> str:
     """The given file a citation names (e.g. the .docx for docs 06 and 07)."""
     return getattr(passage, "file", "") or f"{passage.doc_id}.pdf"
@@ -207,9 +262,11 @@ def explain_failure(raw: dict, passages_by_id: dict[str, Passage]) -> str:
 
 
 def verify(
-    draft: dict, passages: list[Passage]
+    draft: dict, passages: list[Passage], amended_by: dict[str, list[str]] | None = None
 ) -> tuple[list[PlanStep], list[NotAllowed], list[OpenQuestion], Verification]:
     by_id = dict(zip(passage_ids(len(passages)), passages))
+    amended_by = amended_by or {}
+    doc_of = {cite_name(p): p.doc_id for p in passages}
     check = Verification()
     debug = bool(os.environ.get("PLANNER_DEBUG"))
 
@@ -230,29 +287,63 @@ def verify(
             kept.append(citation)
         return kept
 
+    def supporting(citations: list[Citation], claim: str, kind: str) -> list[Citation]:
+        """Keep citations whose quote backs the claim. A claim left with none is dropped and counted."""
+        kept = []
+        for citation in citations:
+            reason = unsupported_reason(claim, citation.quote, kind)
+            if reason is None:
+                kept.append(citation)
+            elif debug:
+                print(f"--- citation does not support claim: {reason} | claim: {claim[:80]}", file=sys.stderr)
+        if citations and not kept:
+            check.unsupported_claims += 1
+        return kept
+
+    def apply_amendments(citations: list[Citation], claim: str) -> tuple[list[Citation], str]:
+        """If a citation comes from a document that a later sent document amends, and the later document
+        has a sentence on the same point, cite the later document instead and say so."""
+        claim_terms = content_terms(claim)
+        for citation in citations:
+            old = doc_of.get(citation.document)
+            newer_docs = amended_by.get(old, []) if old else []
+            best = None
+            for p in passages:
+                if p.doc_id not in newer_docs:
+                    continue
+                for sentence in sentences(p.text):
+                    score = len(claim_terms & content_terms(sentence))
+                    if score >= AMENDMENT_MIN_TERMS and (best is None or score > best[0]):
+                        best = (score, p, sentence)
+            if best:
+                _, p, sentence = best
+                newer = Citation(document=cite_name(p), page=p.page, quote=sentence)
+                rest = [c for c in citations if doc_of.get(c.document) != old and c != newer]
+                check.amendments_applied += 1
+                if debug:
+                    print(f"--- amendment applied: {old} -> {p.doc_id} p{p.page}", file=sys.stderr)
+                return [newer] + rest, f"Relies on {p.doc_id}, which amends {old}."
+        return citations, ""
+
     plan: list[PlanStep] = []
     for raw in _items(draft.get("plan")):
         check.claims += 1
-        citations = verified_citations(raw.get("citations"))
+        step, why = str(raw.get("step", "")), str(raw.get("why", ""))
+        citations = supporting(verified_citations(raw.get("citations")), f"{step} {why}", "plan")
         if citations:
-            plan.append(PlanStep(
-                step=str(raw.get("step", "")),
-                why=str(raw.get("why", "")),
-                citations=citations,
-            ))
+            citations, relies_on = apply_amendments(citations, f"{step} {why}")
+            plan.append(PlanStep(step=step, why=why, citations=citations, relies_on=relies_on))
         else:
             check.dropped_claims += 1
 
     not_allowed: list[NotAllowed] = []
     for raw in _items(draft.get("not_allowed")):
         check.claims += 1
-        citations = verified_citations(raw.get("citations"))
+        what, alternative = str(raw.get("what", "")), str(raw.get("alternative", ""))
+        citations = supporting(verified_citations(raw.get("citations")), what, "not_allowed")
         if citations:
-            not_allowed.append(NotAllowed(
-                what=str(raw.get("what", "")),
-                alternative=str(raw.get("alternative", "")),
-                citations=citations,
-            ))
+            citations, relies_on = apply_amendments(citations, f"{what} {alternative}")
+            not_allowed.append(NotAllowed(what=what, alternative=alternative, citations=citations, relies_on=relies_on))
         else:
             check.dropped_claims += 1
 
@@ -289,7 +380,8 @@ class Planner:
         if not passages:
             raise PlanningError("no usable passages were retrieved for this scenario")
         draft = await self._draft(scenario, passages, usage)
-        plan, not_allowed, open_questions, verification = verify(draft, passages)
+        amended_by = getattr(self.retriever, "amended_by", {}) or {}
+        plan, not_allowed, open_questions, verification = verify(draft, passages, amended_by)
         return PlanResponse(
             plan=plan,
             not_allowed=not_allowed,
@@ -327,32 +419,48 @@ class Planner:
 
     def _retrieve(self, queries: list[str]) -> list[Passage]:
         """Round-robin merge: every query's best hit comes before any query's second hit,
-        so one long query cannot crowd out the others."""
-        ranked_lists = [
-            [hit.passage for hit in self.retriever.search(query, k=TOP_K)]
-            for query in dict.fromkeys(q.strip() for q in queries if q and q.strip())
-        ]
+        so one long query cannot crowd out the others. Then add pages from documents
+        that amend a selected document (from the register), replacing the lowest-ranked pages."""
+        cleaned = list(dict.fromkeys(q.strip() for q in queries if q and q.strip()))
+        ranked_lists = [[hit.passage for hit in self.retriever.search(q, k=TOP_K)] for q in cleaned]
         seen: set[tuple[str, int]] = set()
         merged: list[Passage] = []
         for rank in range(TOP_K):
             for hits in ranked_lists:
-                if rank >= len(hits):
+                if rank >= len(hits) or len(merged) == TOP_K:
                     continue
                 passage = hits[rank]
                 key = (passage.doc_id, passage.page)
-                if key in seen:
-                    continue
-                seen.add(key)
-                merged.append(passage)
-                if len(merged) == TOP_K:
-                    return merged
-        return merged
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(passage)
+        return self._add_amendments(merged, " ".join(cleaned))
+
+    def _add_amendments(self, merged: list[Passage], query: str) -> list[Passage]:
+        amended_by = getattr(self.retriever, "amended_by", None)
+        search_in = getattr(self.retriever, "search_in", None)
+        if not amended_by or search_in is None or not query:
+            return merged
+        present = {p.doc_id for p in merged}
+        needed = [a for p in merged for a in amended_by.get(p.doc_id, []) if a not in present]
+        extras: list[Passage] = []
+        for doc_id in dict.fromkeys(needed):
+            if len(extras) == MAX_AMENDMENT_PAGES:
+                break
+            hits = search_in(query, {doc_id}, k=1)
+            if hits:
+                extras.append(hits[0].passage)
+        if not extras:
+            return merged
+        return merged[: TOP_K - len(extras)] + extras
 
     async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
         ids = passage_ids(len(passages))
+        amends_of = getattr(self.retriever, "amends_of", {}) or {}
         blocks = [
-            f"[{pid}] document={cite_name(p)} page={p.page} status={p.status}\n"
-            f"{p.text[:PASSAGE_CHARS]}"
+            f"[{pid}] document={cite_name(p)} page={p.page} status={p.status}"
+            + (f" amends={','.join(amends_of[p.doc_id])}" if p.doc_id in amends_of else "")
+            + f"\n{p.text[:PASSAGE_CHARS]}"
             for pid, p in zip(ids, passages)
         ]
         user = (

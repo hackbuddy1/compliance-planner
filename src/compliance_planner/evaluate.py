@@ -32,7 +32,7 @@ def load_scenarios(path: Path | str) -> list[dict]:
                 raise ValueError(f"line {n}: missing '{key}'")
         if row["category"] not in CATEGORIES:
             raise ValueError(f"line {n}: unknown category '{row['category']}'")
-        for key in ("expected_docs", "avoid_docs", "key_points", "anchors"):
+        for key in ("expected_docs", "avoid_docs", "key_points", "anchors", "expected_citations"):
             row.setdefault(key, [])
         rows.append(row)
     ids = [r["id"] for r in rows]
@@ -66,6 +66,13 @@ def check_anchors(scenarios: list[dict], pages: Pages) -> list[str]:
                 f"'{t}' on pages {[p for p, text in doc_pages if t in text][:8]}" for t in terms
             )
             problems.append(f"{s['id']}: no page of {anchor['doc']} has all of {anchor['all']} ({where})")
+        for group in s.get("expected_citations", []):
+            for alt in group["any"]:
+                page_text = dict(pages.get(alt["doc"], [])).get(alt["page"])
+                if page_text is None:
+                    problems.append(f"{s['id']}: expected citation {alt['doc']} p{alt['page']} does not exist")
+                elif match_key(alt["quote"]) not in page_text:
+                    problems.append(f"{s['id']}: expected quote not on {alt['doc']} p{alt['page']}: {alt['quote'][:60]}")
     return problems
 
 
@@ -95,6 +102,26 @@ def cited_docs(response: dict) -> set[str]:
     return docs
 
 
+def cited_pages(response: dict) -> set[tuple[str, int]]:
+    pages: set[tuple[str, int]] = set()
+    for section in ("plan", "not_allowed"):
+        for item in response.get(section, []):
+            for citation in item.get("citations", []):
+                doc = str(citation.get("document", "")).removesuffix(".docx").removesuffix(".pdf")
+                pages.add((doc, int(citation.get("page", 0))))
+    return pages
+
+
+def citation_recall(scenario: dict, response: dict) -> float | None:
+    """Share of the scenario's expected citations (document and page) that the answer cites.
+    Each expected citation may list equivalent pages (the same rule in two documents)."""
+    groups = scenario.get("expected_citations", [])
+    if not groups:
+        return None
+    cited = cited_pages(response)
+    return sum(any((alt["doc"], alt["page"]) in cited for alt in g["any"]) for g in groups) / len(groups)
+
+
 def category_correct(scenario: dict, response: dict) -> bool:
     expected = scenario["category"]
     if expected == "not_allowed":
@@ -111,8 +138,8 @@ def score_one(scenario: dict, response: dict | None, latency_s: float, error: st
     row: dict = {"id": scenario["id"], "category": scenario["category"], "error": error,
                  "latency_s": round(latency_s, 3)}
     if response is None:
-        row.update(category_ok=0.0, doc_hit=None, key_recall=None, quality=0.0, cost_usd=0.0,
-                   claims=0, dropped=0, checked=0, failed=0, relinked=0, cited="")
+        row.update(category_ok=0.0, doc_hit=None, citation_recall=None, key_recall=None, quality=0.0,
+                   cost_usd=0.0, claims=0, dropped=0, unsupported=0, checked=0, failed=0, relinked=0, cited="")
         return row
     text = answer_text(response)
     docs = cited_docs(response)
@@ -123,17 +150,20 @@ def score_one(scenario: dict, response: dict | None, latency_s: float, error: st
     )
     doc_hit = (1.0 if docs & set(scenario["expected_docs"]) else 0.0) if scenario["expected_docs"] else None
     category_ok = 1.0 if category_correct(scenario, response) else 0.0
-    parts = [x for x in (category_ok, doc_hit, recall) if x is not None]
+    cite_recall = citation_recall(scenario, response)
+    parts = [x for x in (category_ok, cite_recall, recall) if x is not None]  # quality components
     verification = response.get("verification", {})
     usage = response.get("usage", {})
     row.update(
         category_ok=category_ok,
         doc_hit=doc_hit,
+        citation_recall=None if cite_recall is None else round(cite_recall, 4),
         key_recall=None if recall is None else round(recall, 4),
         quality=round(sum(parts) / len(parts), 4),
         cost_usd=float(usage.get("cost_usd", 0.0)),
         claims=int(verification.get("claims", 0)),
         dropped=int(verification.get("dropped_claims", 0)),
+        unsupported=int(verification.get("unsupported_claims", 0)),
         checked=int(verification.get("citations_checked", 0)),
         failed=int(verification.get("citations_failed", 0)),
         relinked=int(verification.get("citations_relinked", 0)),
@@ -174,8 +204,12 @@ def summarize(rows: list[dict]) -> dict:
         "accuracy": round(_mean([r["category_ok"] for r in rows]) or 0.0, 4),
         "accuracy_by_category": by_category,
         "doc_hit_rate": _mean([r["doc_hit"] for r in answered if r["doc_hit"] is not None]),
+        "citation_recall": _mean([r["citation_recall"] for r in answered if r["citation_recall"] is not None]),
         "key_point_recall": _mean([r["key_recall"] for r in answered if r["key_recall"] is not None]),
-        "hallucination_rate": round(sum(r["failed"] for r in rows) / checked, 4) if checked else 0.0,
+        # claims the system made whose citation was not found on the page or did not back the claim
+        "hallucination_rate": round(sum(r["dropped"] for r in rows) / claims, 4) if claims else 0.0,
+        "unsupported_claim_rate": round(sum(r["unsupported"] for r in rows) / claims, 4) if claims else 0.0,
+        "quote_failure_rate": round(sum(r["failed"] for r in rows) / checked, 4) if checked else 0.0,
         "relinked_rate": round(sum(r["relinked"] for r in rows) / checked, 4) if checked else 0.0,
         "strict_failure_rate": round(sum(r["failed"] + r["relinked"] for r in rows) / checked, 4) if checked else 0.0,
         "dropped_claim_rate": round(sum(r["dropped"] for r in rows) / claims, 4) if claims else 0.0,

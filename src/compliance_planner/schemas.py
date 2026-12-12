@@ -13,12 +13,14 @@ class PlanStep(BaseModel):
     step: str
     why: str
     citations: list[Citation] = Field(default_factory=list)
+    relies_on: str = ""  # set when a later document amends the rule: which document the step relies on
 
 
 class NotAllowed(BaseModel):
     what: str
     alternative: str
     citations: list[Citation] = Field(default_factory=list)
+    relies_on: str = ""
 
 
 class OpenQuestion(BaseModel):
@@ -44,7 +46,9 @@ class Verification(BaseModel):
     dropped_claims: int = 0
     citations_checked: int = 0
     citations_failed: int = 0
-    citations_relinked: int = 0  
+    citations_relinked: int = 0
+    unsupported_claims: int = 0
+    amendments_applied: int = 0  # claims moved from an amended document to the amending one  # quote is real but does not back the claim; claim dropped  
 
 
 class PlanResponse(BaseModel):

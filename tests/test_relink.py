@@ -11,7 +11,8 @@ def passage(doc: str, page: int, text: str) -> SimpleNamespace:
 
 
 def draft(passage_id: str, quote: str) -> dict:
-    return {"plan": [{"step": "s", "why": "w", "citations": [{"passage": passage_id, "quote": quote}]}],
+    claim = "Authenticate API access through two factor authentication; no open APIs; static IP whitelisted."
+    return {"plan": [{"step": claim, "why": "", "citations": [{"passage": passage_id, "quote": quote}]}],
             "not_allowed": [], "open_questions": []}
 
 
@@ -45,3 +46,25 @@ def test_wrapping_quote_marks_are_stripped():
         citation = check_citation({"passage": "P1", "quote": wrapped}, by_id)
         assert citation is not None, wrapped
         assert citation.quote == "Brokers shall not permit open APIs"
+
+def test_real_quote_that_does_not_back_the_claim_is_dropped_and_counted():
+    passages = [passage("05", 15, "All registered retail algos are required to participate in mock/simulation on a monthly basis.")]
+    unsupported = {"plan": [{"step": "Brokers must host every client algo on their own cloud servers.", "why": "",
+                              "citations": [{"passage": "P1", "quote": "participate in mock/simulation on a monthly basis"}]}],
+                   "not_allowed": [], "open_questions": []}
+    plan, _, _, check = verify(unsupported, passages)
+    assert plan == []
+    assert check.citations_failed == 0          # the quote is real
+    assert check.unsupported_claims == 1        # but it does not support the claim
+    assert check.dropped_claims == 1
+
+
+def test_restriction_needs_a_restricting_quote():
+    from compliance_planner.planner import unsupported_reason
+
+    permissive = "Clients may update their mapped static IP once a week through the broker portal."
+    assert unsupported_reason("Updating the static IP more than weekly", permissive, "not_allowed") \
+        == "claims a restriction but the quote states none"
+    assert unsupported_reason("Clients must update the static IP weekly", permissive, "plan") \
+        == "claim says must where the quote only says may"
+    assert unsupported_reason("Clients may update the mapped static IP weekly", permissive, "plan") is None

@@ -17,12 +17,14 @@ class PlanStep(_Model):
     step: str
     why: str
     citations: list[Citation] = Field(default_factory=list)
+    relies_on: str = ""
 
 
 class NotAllowed(_Model):
     what: str
     alternative: str
     citations: list[Citation] = Field(default_factory=list)
+    relies_on: str = ""
 
 
 class OpenQuestion(_Model):
@@ -49,6 +51,8 @@ class Verification(_Model):
     citations_checked: int = 0
     citations_failed: int = 0
     citations_relinked: int = 0
+    unsupported_claims: int = 0
+    amendments_applied: int = 0
 
 
 class PlanResponse(_Model):
