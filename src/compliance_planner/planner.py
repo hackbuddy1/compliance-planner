@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import sys
@@ -109,6 +110,15 @@ def draft_schema(n: int) -> dict:
     }
 
 
+def draft_shape_ok(text: str) -> bool:
+    """True if the reply is a JSON object with the three required sections."""
+    try:
+        data = extract_json(text)
+    except ValueError:
+        return False
+    return all(key in data for key in REQUIRED_KEYS)
+
+
 class PlanningError(Exception):
     """The model output could not be used, even after one retry."""
 
@@ -150,10 +160,14 @@ ALIASES = (("two-factor", "twofactor"), ("two factor", "twofactor"), ("2fa", "tw
 RESTRICTION_WORDS = re.compile(
     r"\b(not|no|only|prohibit\w*|restrict\w*|cannot|discontinued|disallow\w*|mandatory|must|required|shall)\b"
 )
+PROHIBITION = re.compile(
+    r"\b(shall not|must not|may not|cannot|can not|not (?:be )?(?:allowed|permitted)|prohibited|forbidden|disallowed)\b"
+)
 STRONG_WORDS = re.compile(r"\b(must|mandatory|required|requires|only|shall|prohibited)\b")
 MIN_SHARED_TERMS = 2
 MIN_SHARED_RATIO = 0.3
 AMENDMENT_MIN_TERMS = 3  # an amending sentence must share this many terms with the claim to replace it
+AMENDMENT_RELATIVE = 0.6  # ...and at least this share of the terms the original quote shares with it
 REPAIR_MIN_TERMS = 3     # a same-page sentence may replace a failed quote if it shares this many terms
 EVIDENCE_MIN_TERMS = 4   # a sentence from another sent page is added if it shares this many terms
 
@@ -345,13 +359,24 @@ def verify(
         for citation in citations:
             old = doc_of.get(citation.document)
             newer_docs = amended_by.get(old, []) if old else []
+            if not newer_docs:
+                continue
+            already = [c for c in citations if doc_of.get(c.document) in newer_docs]
+            if already:  # the amending document is cited too: rely on it, drop the replaced rule
+                rest = [c for c in citations if doc_of.get(c.document) != old]
+                check.amendments_applied += 1
+                return rest, f"Relies on {doc_of[already[0].document]}, which amends {old}."
+            # An amendment may change only part of a document (doc 02 changes doc 01's timelines only).
+            # Replace the citation only if the amending text is nearly as close to the claim as the quote.
+            old_score = len(claim_terms & content_terms(citation.quote))
+            floor = max(AMENDMENT_MIN_TERMS, math.ceil(AMENDMENT_RELATIVE * old_score))
             best = None
             for p in passages:
                 if p.doc_id not in newer_docs:
                     continue
                 for sentence in sentences(p.text):
                     score = len(claim_terms & content_terms(sentence))
-                    if score >= AMENDMENT_MIN_TERMS and (best is None or score > best[0]):
+                    if score >= floor and (best is None or score > best[0]):
                         best = (score, p, sentence)
             if best:
                 _, p, sentence = best
@@ -401,6 +426,15 @@ def verify(
         else:
             check.dropped_claims += 1
 
+    # A plan step that states a prohibition, backed by a quote that itself restricts, is a restriction:
+    # report it under not_allowed so the answer says plainly what may not be done.
+    for step in list(plan):
+        if PROHIBITION.search(match_key(step.step)) and any(RESTRICTION_WORDS.search(match_key(c.quote)) for c in step.citations):
+            plan.remove(step)
+            not_allowed.append(NotAllowed(what=step.step, alternative=step.why, citations=step.citations,
+                                          relies_on=step.relies_on))
+            check.restrictions_moved += 1
+
     open_questions = [
         OpenQuestion(
             question=str(raw.get("question", "")),
@@ -445,9 +479,12 @@ class Planner:
         )
 
     async def _call(
-        self, step: str, user: str, usage: Usage, response_format: dict | None = None
+        self, step: str, user: str, usage: Usage, response_format: dict | None = None,
+        validate=None,
     ) -> LLMResponse:
         extra = {} if response_format is None else {"response_format": response_format}
+        if validate is not None and getattr(self.clients[step], "supports_validate", False):
+            extra["validate"] = validate
         response = await self.clients[step].complete(
             self.prompts[step], user, max_tokens=self.max_tokens[step], **extra
         )
@@ -524,7 +561,7 @@ class Planner:
         )
         schema = draft_schema(len(passages))
         for _ in range(2):
-            response = await self._call("draft", user, usage, response_format=schema)
+            response = await self._call("draft", user, usage, response_format=schema, validate=draft_shape_ok)
             try:
                 data = extract_json(response.text)
             except ValueError:

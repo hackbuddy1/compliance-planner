@@ -103,3 +103,15 @@ def test_supporting_sentence_from_another_sent_page_is_added():
     plan, _, _, check = verify(draft, [SIP, FAQ])
     assert check.citations_added == 1
     assert [c.page for c in plan[0].citations] == [2, 3]
+
+
+def test_prohibition_written_as_plan_step_is_reported_as_not_allowed():
+    rule = passage("16", 54, 'Immediate or Cancel ("IOC") and Market orders shall not be allowed to be placed using '
+                             "algorithmic trading. Only limit orders shall be allowed.")
+    draft = {"plan": [{"step": "Market and IOC orders shall not be allowed through algorithmic trading.",
+                       "why": "Use limit orders instead.",
+                       "citations": [{"passage": "P1", "quote": 'Market orders shall not be allowed to be placed using algorithmic trading'}]}],
+             "not_allowed": [], "open_questions": []}
+    plan, not_allowed, _, check = verify(draft, [rule])
+    assert plan == [] and check.restrictions_moved == 1
+    assert not_allowed[0].alternative == "Use limit orders instead."

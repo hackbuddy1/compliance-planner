@@ -176,6 +176,8 @@ async def with_retries(
 class ResilientClient:
     """Tries models in order. Each model is rate limited and retried, then the next model takes over."""
 
+    supports_validate = True  # complete() accepts validate=: an unusable reply also moves to the next model
+
     def __init__(
         self,
         routes: list[tuple[LLMClient, ModelConfig]],
@@ -200,7 +202,12 @@ class ResilientClient:
                 )
 
     async def complete(
-        self, system: str, user: str, max_tokens: int = 1024, response_format: dict | None = None
+        self,
+        system: str,
+        user: str,
+        max_tokens: int = 1024,
+        response_format: dict | None = None,
+        validate: Callable[[str], bool] | None = None,
     ) -> LLMResponse:
         errors: list[str] = []
         causes: list[LLMError] = []
@@ -221,6 +228,10 @@ class ResilientClient:
                     worst_case, response.cost_usd, response.input_tokens, response.output_tokens
                 )
                 settled = True
+                if validate is not None and not validate(response.text):
+                    errors.append(f"{config.id}: reply did not have the required shape")
+                    causes.append(LLMError("invalid reply shape"))
+                    continue  # paid for, but unusable: let the next model try
                 return response
             except LLMError as exc:
                 errors.append(f"{config.id}: {exc}")

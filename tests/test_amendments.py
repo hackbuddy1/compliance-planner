@@ -111,3 +111,19 @@ def test_unrelated_claim_keeps_its_citation():
     plan, _, _, check = verify(draft, [other, CORRIGENDUM], AMENDED_BY)
     assert check.amendments_applied == 0
     assert plan[0].citations[0].page == 9 and plan[0].relies_on == ""
+
+
+def test_partial_amendment_does_not_replace_a_closer_quote():
+    """Doc 02 changes doc 01's timelines only: a claim about registration keeps its doc 01 citation."""
+    from compliance_planner.planner import verify
+
+    framework = Passage("01_SEBI_2025-02-04_Retail-Algo-Framework", 2,
+                        "All algo orders shall be tagged with a unique identifier provided by the stock exchange "
+                        "and every algo strategy shall be registered with the exchange.", "in_force")
+    glide = Passage("02_SEBI_2025-09-30_Glide-Path", 2,
+                    "Exchanges shall register the algo strategies of brokers in phases from the revised date.", "in_force")
+    draft = draft_citing("P1", "every algo strategy shall be registered with the exchange",
+                         "Every algo strategy must be registered with the exchange and tagged with a unique identifier.")
+    plan, _, _, check = verify(draft, [framework, glide], {framework.doc_id: [glide.doc_id]})
+    assert check.amendments_applied == 0
+    assert plan[0].citations[0].document.startswith("01_")

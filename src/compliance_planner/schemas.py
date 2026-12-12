@@ -50,7 +50,8 @@ class Verification(BaseModel):
     unsupported_claims: int = 0
     amendments_applied: int = 0  # claims moved from an amended document to the amending one
     quotes_repaired: int = 0  # failed quote replaced by a supporting sentence from the same page
-    citations_added: int = 0  # supporting sentence from another sent page added to a claim  # quote is real but does not back the claim; claim dropped  
+    citations_added: int = 0  # supporting sentence from another sent page added to a claim
+    restrictions_moved: int = 0  # plan steps stating a prohibition, reported under not_allowed  # quote is real but does not back the claim; claim dropped  
 
 
 class PlanResponse(BaseModel):

@@ -89,3 +89,28 @@ async def test_adapter_error_falls_back_to_next_model():
     )
     response = await client.complete("s", "u", max_tokens=5, response_format={"type": "json_schema"})
     assert response.model_id == "backup"
+
+
+class BadJsonAdapter:
+    model_id = "small"
+
+    async def complete(self, system, user, max_tokens=1024, response_format=None):
+        return LLMResponse("not json at all", "small", 1, 1, 0.0, 1.0)
+
+
+class GoodJsonAdapter:
+    model_id = "medium"
+
+    async def complete(self, system, user, max_tokens=1024, response_format=None):
+        return LLMResponse('{"plan": [], "not_allowed": [], "open_questions": []}', "medium", 1, 1, 0.0, 1.0)
+
+
+async def test_unusable_reply_falls_back_to_next_model():
+    from compliance_planner.planner import draft_shape_ok
+
+    client = ResilientClient(
+        [(BadJsonAdapter(), config("small", api="openai")), (GoodJsonAdapter(), config("medium", api="openai"))],
+        CostLedger(Caps(5.0, 1.0)), base_delay=0,
+    )
+    response = await client.complete("s", "u", max_tokens=5, validate=draft_shape_ok)
+    assert response.model_id == "medium"
