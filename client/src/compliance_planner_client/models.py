@@ -56,6 +56,7 @@ class Verification(_Model):
     quotes_repaired: int = 0  # failed quote replaced by a supporting sentence from the same page
     citations_added: int = 0  # supporting sentence from another sent page added to a claim
     restrictions_moved: int = 0  # plan steps stating a prohibition, reported under not_allowed
+    out_of_scope: bool = False  # the query step judged that the documents do not govern the scenario
 
 
 class PlanResponse(_Model):

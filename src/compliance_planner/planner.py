@@ -463,7 +463,19 @@ class Planner:
 
     async def plan(self, scenario: str) -> PlanResponse:
         usage = Usage()
-        queries = await self._queries(scenario, usage)
+        queries, out_of_scope = await self._understand(scenario, usage)
+        if out_of_scope:
+            # The query model judged that these rulebooks do not govern the scenario. Inventing rules
+            # from loosely related pages would be wrong, so say so instead of drafting a plan.
+            note = out_of_scope
+            return PlanResponse(
+                plan=[], not_allowed=[],
+                open_questions=[OpenQuestion(
+                    question="The provided SEBI and NSE documents do not cover this scenario.",
+                    why_unclear=note,
+                )],
+                usage=usage, verification=Verification(out_of_scope=True),
+            )
         passages = self._retrieve([scenario, *queries])  # scenario text always searched
         if not passages:
             raise PlanningError("no usable passages were retrieved for this scenario")
@@ -497,16 +509,22 @@ class Planner:
         usage.models.append(ModelUse(step=step, model=response.model_id))
         return response
 
-    async def _queries(self, scenario: str, usage: Usage) -> list[str]:
+    async def _understand(self, scenario: str, usage: Usage) -> tuple[list[str], str]:
+        """Search queries for the scenario, plus a note if the query model judged it out of scope
+        (empty string when in scope). Returned, not stored: one planner serves parallel requests."""
         response = await self._call("query", f"Scenario: {scenario}", usage)
+        out_of_scope, queries = "", [scenario]  # fall back to the scenario text itself
         try:
-            raw = extract_json(response.text).get("queries", [])
+            data = extract_json(response.text)
+            if data.get("in_scope") is False:  # only an explicit false counts; anything else means in scope
+                out_of_scope = str(data.get("scope_note") or "The documents do not address this scenario.")
+            raw = data.get("queries", [])
             cleaned = [q.strip() for q in raw if isinstance(q, str) and q.strip()]
             if cleaned:
-                return cleaned[:3]
+                queries = cleaned[:3]
         except (ValueError, AttributeError):
             pass
-        return [scenario]  # fall back to the scenario text itself
+        return queries, out_of_scope
 
     def _retrieve(self, queries: list[str]) -> list[Passage]:
         """Round-robin merge: every query's best hit comes before any query's second hit,

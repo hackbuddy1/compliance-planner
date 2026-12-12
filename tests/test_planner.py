@@ -92,3 +92,24 @@ async def test_wrong_json_shape_is_retried():
     planner = Planner({"query": client, "draft": client}, FixedRetriever(PASSAGES))
     result = await planner.plan("scenario")
     assert len(result.open_questions) == 1
+
+
+async def test_out_of_scope_scenario_gets_an_open_question_and_no_invented_plan():
+    reply = json.dumps({"in_scope": False, "scope_note": "Cryptocurrency is not traded on Indian stock exchanges.",
+                        "queries": ["crypto algo api"]})
+    client = ReplyClient([reply])  # only one reply: the draft step must not be called
+    planner = Planner({"query": client, "draft": client}, FixedRetriever(PASSAGES), prompts=PROMPTS)
+    result = await planner.plan("A broker wants retail clients to run algos on cryptocurrency.")
+    assert result.plan == [] and result.not_allowed == []
+    assert "do not cover" in result.open_questions[0].question
+    assert result.verification.out_of_scope is True
+    assert len(result.usage.models) == 1  # query step only
+
+
+async def test_missing_scope_flag_means_in_scope():
+    draft = {"plan": [], "not_allowed": [], "open_questions": [{"question": "q", "why_unclear": "w"}]}
+    client = ReplyClient([json.dumps({"queries": ["market orders algo"]}), json.dumps(draft)])
+    planner = Planner({"query": client, "draft": client}, FixedRetriever(PASSAGES), prompts=PROMPTS)
+    result = await planner.plan("A broker wants algo market orders")
+    assert result.verification.out_of_scope is False
+    assert len(result.usage.models) == 2
