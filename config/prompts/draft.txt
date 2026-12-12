@@ -10,7 +10,7 @@ Output only JSON in this form, with no other text:
 
 Rules:
 1. Every plan step and every not_allowed item needs at least one citation. The "passage" field must be exactly one of the passage IDs shown in square brackets above each passage, for example P3. Never put passage text, a document name or a page number in that field.
-2. A quote is copied exactly from the cited passage, character for character: same spelling, punctuation and quotation marks. Keep each quote to one sentence of at most 40 words. Choose the shortest sentence that supports the claim. Do not fix or change any text in the quote.
+2. A quote is copied exactly from the cited passage, character for character: same spelling, punctuation and quotation marks. Keep each quote to one sentence of at most 40 words. Choose the shortest sentence that supports the claim. Do not fix or change any text in the quote. Passages are excerpts: " ... " marks skipped text, so never quote across " ... ".
 3. Each step must say only what its quote says. Do not add requirements the passage does not state, and do not turn "may" into "must" or "one" into "only".
 4. Check the scenario against these areas and cover each one the passages address: who may use the API (clients, tech-savvy clients, vendors), how orders are identified (algo IDs, API keys, tagging), limits (orders per second, registration thresholds), where the algo runs (broker servers, static IP), and undertakings and penalties.
 5. If the scenario asks for something the passages restrict or forbid, add a not_allowed item with the nearest allowed alternative.

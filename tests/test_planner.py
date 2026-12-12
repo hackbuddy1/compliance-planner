@@ -36,7 +36,7 @@ class ReplyClient:
         )
 
 
-async def test_valid_quote_is_kept_and_fabricated_quote_is_dropped():
+async def test_valid_quote_is_kept_and_fabricated_quote_is_never_shown():
     draft = {
         "plan": [{
             "step": "Do not place market orders",
@@ -59,10 +59,14 @@ async def test_valid_quote_is_kept_and_fabricated_quote_is_dropped():
     assert len(result.plan) == 1
     assert result.plan[0].citations[0].document == "09_NSE_2025-11-03_Retail-Algo-FAQ.pdf"
     assert result.plan[0].citations[0].page == 3
-    assert result.not_allowed == []
+    # The fabricated quote fails and is counted. Its claim is true on that page, so the page's own
+    # sentence replaces the made-up text; the fabricated wording never reaches the answer.
+    quotes = [c.quote for item in result.not_allowed for c in item.citations]
+    assert "Market orders are always allowed for algos" not in quotes
+    assert result.not_allowed[0].citations[0].page == 3
     assert result.verification.claims == 2
-    assert result.verification.dropped_claims == 1
     assert result.verification.citations_failed == 1
+    assert result.verification.quotes_repaired == 1
     assert result.usage.cost_usd == pytest.approx(0.002)
 
 

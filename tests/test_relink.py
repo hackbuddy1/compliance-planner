@@ -32,12 +32,22 @@ def test_quote_in_other_passage_is_relinked_and_counted():
     assert plan[0].citations[0].page == 46
 
 
-def test_quote_in_no_passage_still_fails():
+def test_quote_in_no_passage_still_fails_and_is_never_shown():
     passages = [passage("03", 6, TEXT_A), passage("11", 46, TEXT_B)]
     plan, _, _, check = verify(draft("P1", "brokers may allow open APIs for everyone"), passages)
-    assert plan == []
     assert check.citations_failed == 1
     assert check.citations_relinked == 0
+    shown = [c.quote for step in plan for c in step.citations]
+    assert "brokers may allow open APIs for everyone" not in shown
+
+
+def test_unsupported_claim_with_fabricated_quote_is_dropped():
+    passages = [passage("03", 6, TEXT_A)]
+    fake = {"plan": [{"step": "Clients receive a free trading terminal every quarter.", "why": "",
+                      "citations": [{"passage": "P1", "quote": "every client gets a free terminal"}]}],
+            "not_allowed": [], "open_questions": []}
+    plan, _, _, check = verify(fake, passages)
+    assert plan == [] and check.citations_failed == 1 and check.quotes_repaired == 0 and check.dropped_claims == 1
 
 def test_wrapping_quote_marks_are_stripped():
     by_id = {"P1": passage("03", 6, TEXT_A)}
@@ -68,3 +78,28 @@ def test_restriction_needs_a_restricting_quote():
     assert unsupported_reason("Clients must update the static IP weekly", permissive, "plan") \
         == "claim says must where the quote only says may"
     assert unsupported_reason("Clients may update the mapped static IP weekly", permissive, "plan") is None
+
+
+SIP = passage("03", 2, "Clients must register a static IP with the broker before API access is enabled. "
+                       "A static IP can only be mapped to one client at a time, except for one family.")
+FAQ = passage("09", 3, "Retail clients may share one static IP within one family after a written request "
+                       "to the broker, and the static IP stays mapped to that family.")
+
+
+def test_miscopied_quote_is_repaired_from_the_same_page_and_counted():
+    draft = {"plan": [{"step": "Map each static IP to only one client at a time.", "why": "",
+                       "citations": [{"passage": "P1", "quote": "static IPs belong to exactly one client always"}]}],
+             "not_allowed": [], "open_questions": []}
+    plan, _, _, check = verify(draft, [SIP])
+    assert check.citations_failed == 1 and check.quotes_repaired == 1
+    assert plan[0].citations[0].quote == "A static IP can only be mapped to one client at a time, except for one family."
+
+
+def test_supporting_sentence_from_another_sent_page_is_added():
+    draft = {"plan": [{"step": "A static IP may be shared within one family after a written request to the broker.",
+                       "why": "", "citations": [{"passage": "P1",
+                                                  "quote": "A static IP can only be mapped to one client at a time, except for one family."}]}],
+             "not_allowed": [], "open_questions": []}
+    plan, _, _, check = verify(draft, [SIP, FAQ])
+    assert check.citations_added == 1
+    assert [c.page for c in plan[0].citations] == [2, 3]

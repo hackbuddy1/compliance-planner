@@ -53,6 +53,8 @@ class Verification(_Model):
     citations_relinked: int = 0
     unsupported_claims: int = 0
     amendments_applied: int = 0
+    quotes_repaired: int = 0  # failed quote replaced by a supporting sentence from the same page
+    citations_added: int = 0  # supporting sentence from another sent page added to a claim
 
 
 class PlanResponse(_Model):

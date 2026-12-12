@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from compliance_planner.llm.base import LLMClient, LLMResponse
-from compliance_planner.retrieval import Passage, Retriever
+from compliance_planner.retrieval import Passage, Retriever, tokenize
 from compliance_planner.schemas import (
     Citation,
     ModelUse,
@@ -22,9 +22,9 @@ from compliance_planner.schemas import (
 from compliance_planner.text import normalize_text
 
 PROMPT_DIR = Path("config/prompts")
-TOP_K = 6
-MAX_AMENDMENT_PAGES = 2  # pages from amending documents added to the TOP_K set
-PASSAGE_CHARS = 2500      # characters of each passage shown to the model
+TOP_K = 12                # pages sent to the draft model
+MAX_AMENDMENT_PAGES = 2   # pages from amending documents added to the TOP_K set
+EXCERPT_CHARS = 900       # characters of each page shown: its sentences that best match the searches
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
 REQUIRED_KEYS = ("plan", "not_allowed", "open_questions")
@@ -154,6 +154,8 @@ STRONG_WORDS = re.compile(r"\b(must|mandatory|required|requires|only|shall|prohi
 MIN_SHARED_TERMS = 2
 MIN_SHARED_RATIO = 0.3
 AMENDMENT_MIN_TERMS = 3  # an amending sentence must share this many terms with the claim to replace it
+REPAIR_MIN_TERMS = 3     # a same-page sentence may replace a failed quote if it shares this many terms
+EVIDENCE_MIN_TERMS = 4   # a sentence from another sent page is added if it shares this many terms
 
 
 def _stem(word: str) -> str:
@@ -188,6 +190,37 @@ def unsupported_reason(claim: str, quote: str, kind: str) -> str | None:
 def sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.;])\s+", text)
     return [s.strip() for s in parts if 30 <= len(s.strip()) <= 400]
+
+
+def excerpt(text: str, queries: list[str], limit: int = EXCERPT_CHARS) -> str:
+    """The sentences of a page that share the most terms with the searches, kept in page order and
+    joined with ' ... ', up to `limit` characters. Each sentence is verbatim page text, so a quote
+    copied from one sentence still passes the substring check against the full page."""
+    if len(text) <= limit:
+        return text
+    terms = {t for q in queries for t in tokenize(q)}
+    parts = [s.strip() for s in re.split(r"(?<=[.;:])\s+", text) if s.strip()]
+    ranked = sorted(range(len(parts)), key=lambda i: -len(terms & set(tokenize(parts[i]))))
+    chosen, used = set(), 0
+    for i in ranked:
+        piece = parts[i][:limit]
+        if used + len(piece) > limit and chosen:
+            continue
+        chosen.add(i)
+        used += len(piece) + 5
+        if used >= limit:
+            break
+    return " ... ".join(parts[i][:limit] for i in sorted(chosen))
+
+
+def best_sentence(passage, claim_terms: set[str], min_terms: int) -> tuple[int, str] | None:
+    """The sentence of a page that shares the most content terms with a claim, if at least min_terms."""
+    best = None
+    for sentence in sentences(passage.text):
+        score = len(claim_terms & content_terms(sentence))
+        if score >= min_terms and (best is None or score > best[0]):
+            best = (score, sentence)
+    return best
 
 
 def cite_name(passage) -> str:
@@ -270,7 +303,7 @@ def verify(
     check = Verification()
     debug = bool(os.environ.get("PLANNER_DEBUG"))
 
-    def verified_citations(raw_items) -> list[Citation]:
+    def verified_citations(raw_items, claim: str = "") -> list[Citation]:
         kept: list[Citation] = []
         for raw in _items(raw_items):
             check.citations_checked += 1
@@ -279,6 +312,11 @@ def verify(
                 check.citations_failed += 1
                 if debug:
                     print(f"--- citation failed: {explain_failure(raw, by_id)}", file=sys.stderr)
+                page = by_id.get(normalize_passage_id(raw.get("passage")))
+                repair = best_sentence(page, content_terms(claim), REPAIR_MIN_TERMS) if page and claim else None
+                if repair:  # the model miscopied: cite the page's own sentence that supports the claim
+                    check.quotes_repaired += 1
+                    kept.append(Citation(document=cite_name(page), page=page.page, quote=repair[1]))
                 continue
             if relinked:
                 check.citations_relinked += 1
@@ -325,13 +363,29 @@ def verify(
                 return [newer] + rest, f"Relies on {p.doc_id}, which amends {old}."
         return citations, ""
 
+    def add_evidence(citations: list[Citation], claim: str) -> list[Citation]:
+        """Add the best-supporting sentence from another sent page, if one clearly backs the claim."""
+        cited = {(c.document, c.page) for c in citations}
+        terms, best = content_terms(claim), None
+        for p in passages:
+            if (cite_name(p), p.page) in cited:
+                continue
+            found = best_sentence(p, terms, EVIDENCE_MIN_TERMS)
+            if found and (best is None or found[0] > best[0]):
+                best = (found[0], p, found[1])
+        if best is None:
+            return citations
+        check.citations_added += 1
+        return citations + [Citation(document=cite_name(best[1]), page=best[1].page, quote=best[2])]
+
     plan: list[PlanStep] = []
     for raw in _items(draft.get("plan")):
         check.claims += 1
         step, why = str(raw.get("step", "")), str(raw.get("why", ""))
-        citations = supporting(verified_citations(raw.get("citations")), f"{step} {why}", "plan")
+        claim = f"{step} {why}"
+        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "plan")
         if citations:
-            citations, relies_on = apply_amendments(citations, f"{step} {why}")
+            citations, relies_on = apply_amendments(add_evidence(citations, claim), claim)
             plan.append(PlanStep(step=step, why=why, citations=citations, relies_on=relies_on))
         else:
             check.dropped_claims += 1
@@ -340,9 +394,9 @@ def verify(
     for raw in _items(draft.get("not_allowed")):
         check.claims += 1
         what, alternative = str(raw.get("what", "")), str(raw.get("alternative", ""))
-        citations = supporting(verified_citations(raw.get("citations")), what, "not_allowed")
+        citations = supporting(verified_citations(raw.get("citations"), what), what, "not_allowed")
         if citations:
-            citations, relies_on = apply_amendments(citations, f"{what} {alternative}")
+            citations, relies_on = apply_amendments(add_evidence(citations, what), f"{what} {alternative}")
             not_allowed.append(NotAllowed(what=what, alternative=alternative, citations=citations, relies_on=relies_on))
         else:
             check.dropped_claims += 1
@@ -379,7 +433,7 @@ class Planner:
         passages = self._retrieve([scenario, *queries])  # scenario text always searched
         if not passages:
             raise PlanningError("no usable passages were retrieved for this scenario")
-        draft = await self._draft(scenario, passages, usage)
+        draft = await self._draft(scenario, passages, usage, [scenario, *queries])
         amended_by = getattr(self.retriever, "amended_by", {}) or {}
         plan, not_allowed, open_questions, verification = verify(draft, passages, amended_by)
         return PlanResponse(
@@ -454,13 +508,13 @@ class Planner:
             return merged
         return merged[: TOP_K - len(extras)] + extras
 
-    async def _draft(self, scenario: str, passages: list[Passage], usage: Usage) -> dict:
+    async def _draft(self, scenario: str, passages: list[Passage], usage: Usage, queries: list[str] | None = None) -> dict:
         ids = passage_ids(len(passages))
         amends_of = getattr(self.retriever, "amends_of", {}) or {}
         blocks = [
             f"[{pid}] document={cite_name(p)} page={p.page} status={p.status}"
             + (f" amends={','.join(amends_of[p.doc_id])}" if p.doc_id in amends_of else "")
-            + f"\n{p.text[:PASSAGE_CHARS]}"
+            + f"\n{excerpt(p.text, queries or [scenario])}"
             for pid, p in zip(ids, passages)
         ]
         user = (

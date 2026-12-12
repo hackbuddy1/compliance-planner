@@ -20,7 +20,7 @@ def planner_with(results: dict[str, list]) -> Planner:
 
 
 def test_every_query_gets_its_best_hit_in():
-    long_query = [passage("A", i) for i in range(1, 10)]
+    long_query = [passage("A", i) for i in range(1, TOP_K + 4)]
     planner = planner_with({"scenario": long_query, "q1": [passage("B", 1)], "q2": [passage("C", 1)]})
     merged = planner._retrieve(["scenario", "q1", "q2"])
     assert len(merged) == TOP_K
@@ -43,3 +43,15 @@ def test_explain_failure_names_the_reason():
     assert "quote is in P2" in explain_failure({"passage": "P1", "quote": "two factor authentication"}, by_id)
     reason = explain_failure({"passage": "P1", "quote": "Brokers shall not permit closed APIs"}, by_id)
     assert "first 25 of" in reason and "closed apis" in reason
+
+def test_excerpt_keeps_matching_sentences_verbatim():
+    from compliance_planner.planner import excerpt, match_key
+
+    page = ("General provisions apply to all members. " * 20
+            + "A static IP can only be mapped to one client at a time. "
+            + "Unrelated reporting timelines follow. " * 20)
+    short = excerpt(page, ["static IP mapped to one client"], limit=200)
+    assert "A static IP can only be mapped to one client at a time." in short
+    assert len(short) <= 220
+    for piece in short.split(" ... "):
+        assert match_key(piece) in match_key(page)  # every excerpt sentence is real page text

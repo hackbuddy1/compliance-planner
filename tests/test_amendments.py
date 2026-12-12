@@ -27,12 +27,12 @@ def planner(retriever) -> Planner:
 
 
 def test_amending_document_is_added_and_total_stays_at_top_k():
-    base = [page("05", i) for i in range(1, 7)]
+    base = [page("05", i) for i in range(1, TOP_K + 1)]
     retriever = FakeRetriever({"s": base}, extra=[page("08", 2)], amended_by={"05": ["08"]})
     merged = planner(retriever)._retrieve(["s"])
     assert len(merged) == TOP_K
     assert merged[-1].doc_id == "08"
-    assert [p.page for p in merged[:-1]] == [1, 2, 3, 4, 5]
+    assert [p.page for p in merged[:-1]] == list(range(1, TOP_K))
 
 
 def test_nothing_added_when_amending_document_already_present():
