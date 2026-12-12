@@ -24,7 +24,8 @@ from compliance_planner.text import normalize_text
 
 PROMPT_DIR = Path("config/prompts")
 TOP_K = 12                # pages sent to the draft model
-MAX_AMENDMENT_PAGES = 2   # pages from amending documents added to the TOP_K set
+MAX_AMENDMENT_PAGES = 3   # pages from amending documents added to the TOP_K set
+SCOPE_OVERRIDE_SCORE = 20.0  # a search match this strong means the rulebooks do cover the scenario
 EXCERPT_CHARS = 900       # characters of each page shown: its sentences that best match the searches
 MIN_QUOTE_CHARS = 15
 MAX_TOKENS = {"query": 200, "draft": 2000}
@@ -464,6 +465,8 @@ class Planner:
     async def plan(self, scenario: str) -> PlanResponse:
         usage = Usage()
         queries, out_of_scope = await self._understand(scenario, usage)
+        if out_of_scope and self._strong_match(scenario):
+            out_of_scope = ""  # the model said out of scope, but the rulebooks clearly discuss this
         if out_of_scope:
             # The query model judged that these rulebooks do not govern the scenario. Inventing rules
             # from loosely related pages would be wrong, so say so instead of drafting a plan.
@@ -509,6 +512,10 @@ class Planner:
         usage.models.append(ModelUse(step=step, model=response.model_id))
         return response
 
+    def _strong_match(self, scenario: str) -> bool:
+        """True when the best page for the scenario text scores at least SCOPE_OVERRIDE_SCORE."""
+        hits = self.retriever.search(scenario, k=1)
+        return bool(hits) and getattr(hits[0], "score", 0.0) >= SCOPE_OVERRIDE_SCORE
     async def _understand(self, scenario: str, usage: Usage) -> tuple[list[str], str]:
         """Search queries for the scenario, plus a note if the query model judged it out of scope
         (empty string when in scope). Returned, not stored: one planner serves parallel requests."""
@@ -550,15 +557,27 @@ class Planner:
         search_in = getattr(self.retriever, "search_in", None)
         if not amended_by or search_in is None or not query:
             return merged
+        # Amending documents (corrigenda, glide paths) hold the current wording but often rank low,
+        # because they are short. So they are searched on every question: first those that amend a
+        # page already selected, then every other amending document. One page per document first,
+        # then second pages, until MAX_AMENDMENT_PAGES are added.
         present = {p.doc_id for p in merged}
-        needed = [a for p in merged for a in amended_by.get(p.doc_id, []) if a not in present]
+        seen = {(p.doc_id, p.page) for p in merged}
+        triggered = [a for p in merged for a in amended_by.get(p.doc_id, []) if a not in present]
+        amends_of = getattr(self.retriever, "amends_of", {}) or {}
+        others = [a for a in amends_of if a not in present and a not in triggered]
+        rounds: list[list] = [[], []]
+        for doc_id in dict.fromkeys(triggered + others):
+            for n, hit in enumerate(search_in(query, {doc_id}, k=2)):
+                if (hit.passage.doc_id, hit.passage.page) not in seen:
+                    rounds[min(n, 1)].append(hit)
         extras: list[Passage] = []
-        for doc_id in dict.fromkeys(needed):
-            if len(extras) == MAX_AMENDMENT_PAGES:
-                break
-            hits = search_in(query, {doc_id}, k=1)
-            if hits:
-                extras.append(hits[0].passage)
+        for hits in rounds:
+            first = [h for h in hits if h.passage.doc_id in triggered]
+            rest = sorted((h for h in hits if h.passage.doc_id not in triggered), key=lambda h: -h.score)
+            for hit in first + rest:
+                if len(extras) < MAX_AMENDMENT_PAGES:
+                    extras.append(hit.passage)
         if not extras:
             return merged
         return merged[: TOP_K - len(extras)] + extras
