@@ -239,6 +239,27 @@ def best_sentence(passage, claim_terms: set[str], min_terms: int) -> tuple[int, 
     return best
 
 
+EXCEPTION_START = re.compile(r"^(however|provided that|provided further|except|notwithstanding)\b", re.IGNORECASE)
+EXCEPTION_WINDOW = 3  # sentences after the quoted one that are checked for an exception
+
+
+def following_exception(passage, quote: str) -> str | None:
+    """The sentence that qualifies a quoted rule, if one follows it closely on the same page.
+    Rules are often stated generally and then narrowed ("all strategies shall be run on the broker's
+    servers ... However, Tech Savvy client is required to host the Algo ... at their end"). A step that
+    cites only the general sentence would state the rule wrongly for the excepted case."""
+    parts = [s.strip() for s in re.split(r"(?<=[.;])\s+|(?<=[.;]['\"\u201d])\s+", passage.text) if s.strip()]
+    q = match_key(quote)
+    for i, part in enumerate(parts):
+        if q[:60] and q[:60] in match_key(part):
+            for nxt in parts[i + 1 : i + 1 + EXCEPTION_WINDOW]:
+                text = nxt.strip(QUOTE_MARKS).strip()
+                if EXCEPTION_START.search(text) and MIN_QUOTE_CHARS <= len(text) <= 400:
+                    return text
+            return None
+    return None
+
+
 def cite_name(passage) -> str:
     """The given file a citation names (e.g. the .docx for docs 06 and 07)."""
     return getattr(passage, "file", "") or f"{passage.doc_id}.pdf"
@@ -405,15 +426,49 @@ def verify(
         check.citations_added += 1
         return citations + [Citation(document=cite_name(best[1]), page=best[1].page, quote=best[2])]
 
+    page_of = {(cite_name(p), p.page): p for p in passages}
+    def rescue(claim: str, kind: str) -> list[Citation]:
+        """The model's citations did not back the claim. If another sent page has a sentence that does,
+        cite it instead of dropping the claim. The claim still counts as unsupported in the metrics."""
+        terms, best = content_terms(claim), None
+        for p in passages:
+            found = best_sentence(p, terms, EVIDENCE_MIN_TERMS)
+            if found and unsupported_reason(claim, found[1], kind) is None \
+                    and (best is None or found[0] > best[0]):
+                best = (found[0], p, found[1])
+        if best is None:
+            return []
+        check.claims_rescued += 1
+        if debug:
+            print(f"--- claim rescued with {best[1].doc_id} p{best[1].page}", file=sys.stderr)
+        return [Citation(document=cite_name(best[1]), page=best[1].page, quote=best[2])]
+
+
+    def add_exception(citations: list[Citation]) -> tuple[list[Citation], str]:
+        """If a cited rule is narrowed by the next sentences of its page, return the citations with the
+        exception added, and the exception text to append to the claim."""
+        for citation in citations:
+            page = page_of.get((citation.document, citation.page))
+            exception = following_exception(page, citation.quote) if page else None
+            if exception and not any(match_key(exception) in match_key(c.quote) for c in citations):
+                check.exceptions_added += 1
+                if debug:
+                    print(f"--- exception added from {citation.document} p{citation.page}", file=sys.stderr)
+                extra = Citation(document=citation.document, page=citation.page, quote=exception)
+                return citations + [extra], f" Exception: {exception}"
+        return citations, ""
+
     plan: list[PlanStep] = []
     for raw in _items(draft.get("plan")):
         check.claims += 1
         step, why = str(raw.get("step", "")), str(raw.get("why", ""))
         claim = f"{step} {why}"
-        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "plan")
+        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "plan") \
+            or rescue(claim, "plan")
         if citations:
             citations, relies_on = apply_amendments(add_evidence(citations, claim), claim)
-            plan.append(PlanStep(step=step, why=why, citations=citations, relies_on=relies_on))
+            citations, exception = add_exception(citations)
+            plan.append(PlanStep(step=step + exception, why=why, citations=citations, relies_on=relies_on))
         else:
             check.dropped_claims += 1
 
@@ -424,10 +479,13 @@ def verify(
         # The forbidden action and its compliant alternative together are what the citation must back:
         # the rule usually states the alternative ("must use two factor"), not the banned action itself.
         claim = f"{what} {alternative}".strip()
-        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "not_allowed")
+        citations = supporting(verified_citations(raw.get("citations"), claim), claim, "not_allowed") \
+            or rescue(claim, "not_allowed")
         if citations:
             citations, relies_on = apply_amendments(add_evidence(citations, what), f"{what} {alternative}")
-            not_allowed.append(NotAllowed(what=what, alternative=alternative, citations=citations, relies_on=relies_on))
+            citations, exception = add_exception(citations)
+            not_allowed.append(NotAllowed(what=what, alternative=alternative + exception, citations=citations,
+                                          relies_on=relies_on))
         else:
             check.dropped_claims += 1
 
@@ -450,6 +508,66 @@ def verify(
     return plan, not_allowed, open_questions, check
 
 
+CHECKLIST_PATH = Path("config/checklist.yaml")
+
+
+def load_checklist(path: Path = CHECKLIST_PATH) -> list[dict]:
+    if not path.exists():
+        return []
+    import yaml
+
+    return list((yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("items", []))
+
+
+def _plain(text: str) -> str:
+    """Lower case, hyphens as spaces: 'Two-Factor' and 'two factor' compare equal."""
+    return match_key(text).replace("-", " ")
+
+
+def response_text(plan, not_allowed, open_questions) -> str:
+    parts = [f"{s.step} {s.why} " + " ".join(c.quote for c in s.citations) for s in plan]
+    parts += [f"{x.what} {x.alternative} " + " ".join(c.quote for c in x.citations) for x in not_allowed]
+    parts += [f"{q.question} {q.why_unclear}" for q in open_questions]
+    return _plain(" ".join(parts))
+
+
+def checklist_steps(scenario: str, answer_text: str, items: list[dict], retriever) -> list[PlanStep]:
+    """Plan steps for checklist points the scenario raises but the answer misses. Each step is a sentence
+    quoted verbatim from an in-force document, so nothing is invented."""
+    scen = _plain(scenario)
+    answer_text = _plain(answer_text)
+    steps: list[PlanStep] = []
+    for item in items:
+        groups = item.get("applies_when", [])
+        if not groups or not all(any(_plain(w) in scen for w in group) for group in groups):
+            continue
+        if any(re.search(rf"\b{re.escape(_plain(w))}\b", answer_text) for w in item.get("covered_by", [])):
+            continue
+        wanted = [_plain(w) for w in item.get("must_contain", [])]
+        terms = content_terms(item.get("query", ""))
+        best = None  # (overlap with the query, -length, passage, sentence) across the top in-force pages
+        for hit in retriever.search(item.get("query", ""), k=8):
+            passage = hit.passage
+            if passage.status != "in_force":
+                continue
+            for x in sentences(passage.text):
+                if len(x) < 60 or x.rstrip().lower().endswith(("i.e.", "e.g.", "viz.")) \
+                        or re.search(r"page \d+ of \d+", x, re.IGNORECASE):  # skip text run into a page header
+                    continue
+                if any(w in _plain(x) for w in wanted):
+                    key = (len(terms & content_terms(x)), -len(x))
+                    if best is None or key > best[:2]:
+                        best = (*key, passage, x)
+        if best:
+            _, _, passage, quote = best
+            steps.append(PlanStep(
+                step=f"{item.get('label', 'Checklist')}: {quote}",
+                why="A point the documents require for this kind of setup; the drafted plan did not cover it.",
+                citations=[Citation(document=cite_name(passage), page=passage.page, quote=quote)],
+            ))
+    return steps
+
+
 class Planner:
     def __init__(
         self,
@@ -457,6 +575,7 @@ class Planner:
         retriever: Retriever,
         prompts: dict[str, str] | None = None,
         max_tokens: dict[str, int] | None = None,
+        checklist: list[dict] | None = None,
     ) -> None:
         self.clients = clients
         self.retriever = retriever
@@ -465,6 +584,7 @@ class Planner:
             "draft": load_prompt("draft.txt"),
         }
         self.max_tokens = max_tokens or MAX_TOKENS
+        self.checklist = load_checklist() if checklist is None else checklist
 
     async def plan(self, scenario: str) -> PlanResponse:
         usage = Usage()
@@ -489,6 +609,15 @@ class Planner:
         draft = await self._draft(scenario, passages, usage, [scenario, *queries])
         amended_by = getattr(self.retriever, "amended_by", {}) or {}
         plan, not_allowed, open_questions, verification = verify(draft, passages, amended_by)
+        if not plan and not_allowed:
+            # Something is forbidden but no compliant route was written. The answer must say how to
+            # comply, so ask once more for only the steps that reach the allowed alternative.
+            plan = await self._plan_for_alternatives(scenario, passages, usage, queries, not_allowed,
+                                                     amended_by, verification)
+        added = checklist_steps(scenario, response_text(plan, not_allowed, open_questions),
+                                self.checklist, self.retriever)
+        plan += added
+        verification.checklist_steps_added = len(added)
         return PlanResponse(
             plan=plan,
             not_allowed=not_allowed,
@@ -586,7 +715,31 @@ class Planner:
             return merged
         return merged[: TOP_K - len(extras)] + extras
 
-    async def _draft(self, scenario: str, passages: list[Passage], usage: Usage, queries: list[str] | None = None) -> dict:
+    async def _plan_for_alternatives(self, scenario, passages, usage, queries, not_allowed,
+                                     amended_by, verification) -> list[PlanStep]:
+        listed = "\n".join(f"- Not allowed: {x.what} Nearest allowed alternative: {x.alternative}"
+                           for x in not_allowed)
+        follow_up = (
+            "\n\nA first answer found these points not allowed:\n" + listed + "\n"
+            "Its plan was empty. Now write the plan: the concrete steps the party must take to reach the "
+            "allowed alternative (for example registration, empanelment, using a registered broker or "
+            "algo provider, unique API keys, static IP, two-factor login, algo tagging), each with a "
+            "citation from the passages. Put these steps in \"plan\". Return the same not_allowed items."
+        )
+        try:
+            draft = await self._draft(scenario, passages, usage, [scenario, *queries], follow_up)
+        except PlanningError:
+            return []
+        plan, _, _, extra = verify({"plan": draft.get("plan", []), "not_allowed": [], "open_questions": []},
+                                   passages, amended_by)
+        for field, value in extra:
+            if isinstance(value, int) and not isinstance(value, bool):
+                setattr(verification, field, getattr(verification, field) + value)
+        verification.plan_follow_up = True
+        return plan
+
+    async def _draft(self, scenario: str, passages: list[Passage], usage: Usage,
+                     queries: list[str] | None = None, follow_up: str = "") -> dict:
         ids = passage_ids(len(passages))
         amends_of = getattr(self.retriever, "amends_of", {}) or {}
         blocks = [
@@ -598,7 +751,7 @@ class Planner:
         user = (
             f"Scenario: {scenario}\n\n"
             f"Passage IDs you may cite: {', '.join(ids)}\n\n"
-            "Passages:\n\n" + "\n\n".join(blocks)
+            "Passages:\n\n" + "\n\n".join(blocks) + follow_up
         )
         schema = draft_schema(len(passages))
         for _ in range(2):

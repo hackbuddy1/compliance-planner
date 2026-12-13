@@ -1,0 +1,37 @@
+# Points a compliant answer must cover whenever the scenario touches them. After drafting, the planner
+# checks each item: if the scenario matches every group in `applies_when` and no answer text contains
+# any of `covered_by`, it searches the in-force documents with `query` and adds the best sentence that
+# contains one of `must_contain` as a plan step, quoted verbatim with its citation. No model call.
+items:
+  - label: Login security
+    applies_when:
+      - [api, login, password, authenticat]
+      - [client, retail, user, investor]
+    covered_by: [two factor, 2fa, oauth]
+    query: authenticate client access API two factor authentication OAuth 2FA
+    must_contain: [two factor, 2fa]
+
+  - label: Orders per second threshold
+    applies_when:
+      - [api]
+      - [strateg, algo]
+      - [client, retail, investor]
+    covered_by: [order per second, orders per second, ops]
+    query: algos registered with the exchange through their broker only if they cross the order per second threshold
+    must_contain: [order per second, orders per second]
+
+  - label: Empanelment as algo provider
+    applies_when:
+      - [fintech, vendor, third party, no sebi registration, unregistered, app]
+      - [api, algo]
+    covered_by: [empanel]
+    query: all algo providers must be empanelled with exchanges in accordance with the guidelines
+    must_contain: [empanel]
+
+  - label: Broker is principal, vendor is agent
+    applies_when:
+      - [fintech, vendor, third party, no sebi registration, unregistered, app]
+      - [api, algo]
+    covered_by: [principal]
+    query: brokers shall be the principal while algo provider or fintech vendor shall act as its agent API
+    must_contain: [principal]
