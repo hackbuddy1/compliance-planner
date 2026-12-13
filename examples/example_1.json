@@ -1,0 +1,146 @@
+{
+  "scenario": "A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?",
+  "plan": [
+    {
+      "step": "Stockbrokers may provide their clients with API access to their trading systems.",
+      "why": "Permits the broker to give clients API access for running strategies.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 41,
+          "quote": "Stockbrokers may provide their clients with API access to their trading systems."
+        },
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 2,
+          "quote": "Stockbrokers may provide their clients with API access to their trading systems."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "To gain access, clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API keys from which they will connect to the broker's trading platform via API.",
+      "why": "Establishes connection identification requirements.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 41,
+          "quote": "To gain access, clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API keys from which they will connect to the broker's trading platform via API."
+        },
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 2,
+          "quote": "To gain access, clients must mandatorily provide the stockbroker with a static IP address(es) which will be 2."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "All the strategies shall be run on the brokers servers.",
+      "why": "Mandates hosting requirements for strategies.",
+      "citations": [
+        {
+          "document": "09_NSE_2025-11-03_Retail-Algo-FAQ.pdf",
+          "page": 2,
+          "quote": "all the strategies shall be run on the brokers servers."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "Members desirous of providing Services through Algo Provider or API shall be required to fulfil the Base Minimum Capital (BMC) requirement as applicable for Category 4 \u2013 All trading members/ Brokers with Algo.",
+      "why": "Sets capital requirements for providing API services.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 45,
+          "quote": "Members desirous of providing Services through Algo Provider or API shall be required to fulfil the Base Minimum Capital (BMC) requirement as applicable for Category 4 \u2013 \"All trading members/ Brokers with Algo"
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 64,
+          "quote": "For the purpose of provision of algo trading through Client Direct API \u2013 \"444444444444\", brokers shall be the principal while algo provider shall act as its agent, while using the API provided by the broker."
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "not_allowed": [
+    {
+      "what": "Allowing open APIs for clients.",
+      "alternative": "Provide access only through a unique vendor client specific API key and static IP whitelisted by the broker.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 6,
+          "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "what": "Crossing trades of their clients with each other while providing API /Algo Provider facility for routing client orders.",
+      "alternative": "Route client orders without crossing trades between clients.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 45,
+          "quote": "Trading members providing API /Algo Provider facility for routing client orders shall not be allowed to cross trades of their clients with each other."
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 64,
+          "quote": "For the purpose of provision of algo trading through Client Direct API \u2013 \"444444444444\", brokers shall be the principal while algo provider shall act as its agent, while using the API provided by the broker."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "what": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users.",
+      "alternative": "Ensures traceability and security of retail user API access.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 6,
+          "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
+        },
+        {
+          "document": "07_NSE_2025-07-22_Annexure-9_Client-Terms.docx",
+          "page": 1,
+          "quote": "Where the client accesses or proposes to access the Broker's API/ALGO PROVIDER platform through external applications, including but not restricted to services of third party service provider(s), own application(s), etc., the client shall ensure that such applications have adequate security features including but not limited to access controls, password protection etc;"
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "open_questions": [],
+  "usage": {
+    "cost_usd": 0.0034193,
+    "input_tokens": 3877,
+    "output_tokens": 950,
+    "latency_ms": 16139.518300005875,
+    "models": [
+      {
+        "step": "query",
+        "model": "local-medium"
+      },
+      {
+        "step": "draft",
+        "model": "gemini-lite"
+      }
+    ]
+  },
+  "verification": {
+    "claims": 7,
+    "dropped_claims": 0,
+    "citations_checked": 7,
+    "citations_failed": 0,
+    "citations_relinked": 0,
+    "unsupported_claims": 0,
+    "amendments_applied": 0,
+    "quotes_repaired": 0,
+    "citations_added": 5,
+    "restrictions_moved": 1,
+    "out_of_scope": false
+  }
+}

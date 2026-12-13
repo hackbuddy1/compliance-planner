@@ -1,0 +1,88 @@
+{
+  "scenario": "A research analyst wants to sell a strategy whose logic is hidden from subscribers and that places orders for them automatically, through several brokers. How can this be done compliantly?",
+  "plan": [
+    {
+      "step": "For Black box Algos, the algo provider shall register as a Research Analyst and maintain a detailed research report for each such algo and confirm to the exchanges that such report has been maintained.",
+      "why": "The research analyst wants to deploy a black box strategy whose logic is hidden from subscribers, which requires registering as a Research Analyst and maintaining research reports.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 52,
+          "quote": "Register as a Research Analyst and maintain a detailed research report for each such algo and confirm to the exchanges that such report has been maintained."
+        },
+        {
+          "document": "01_SEBI_2025-02-04_Retail-Algo-Framework.pdf",
+          "page": 5,
+          "quote": "Black box6 Algos \u2013 For Algos in category (ii), the algo provider shall: \uf0b7 Register as a Research Analyst and maintain a detailed research report for each such algo and confirm to the exchanges that such report has been maintained."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "In case of any change in the logic governing the algo, register such algo as a fresh algo and maintain a detailed research report.",
+      "why": "Any modifications to the hidden strategy logic require fresh registration and report maintenance.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 52,
+          "quote": "In case of any change in the logic governing the algo, register such algo as a fresh algo and maintain a detailed research report."
+        },
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 15,
+          "quote": "In case of any change in the logic governing the algo, register such algo as a fresh algo and maintain a detailed research report."
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "not_allowed": [
+    {
+      "what": "An Algo Provider hosting black box algos of multiple third-party RAs.",
+      "alternative": "Any RA wishing to deploy any Black Box Algo shall be required to become an Algo Provider before being able to provide a Black Box Algo.",
+      "citations": [
+        {
+          "document": "09_NSE_2025-11-03_Retail-Algo-FAQ.pdf",
+          "page": 2,
+          "quote": "Hence, the Algo Provider hosting black box algos of multiple third -party RAs is not possible."
+        },
+        {
+          "document": "07_NSE_2025-07-22_Annexure-9_Client-Terms.docx",
+          "page": 1,
+          "quote": "Where the client accesses or proposes to access the Broker's API/ALGO PROVIDER platform through external applications, including but not restricted to services of third party service provider(s), own application(s), etc., the client shall ensure that such applications have adequate security features including but not limited to access controls, password protection etc;"
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "open_questions": [],
+  "usage": {
+    "cost_usd": 0.0021431,
+    "input_tokens": 3915,
+    "output_tokens": 428,
+    "latency_ms": 9619.483600006788,
+    "models": [
+      {
+        "step": "query",
+        "model": "local-medium"
+      },
+      {
+        "step": "draft",
+        "model": "gemini-lite"
+      }
+    ]
+  },
+  "verification": {
+    "claims": 3,
+    "dropped_claims": 0,
+    "citations_checked": 3,
+    "citations_failed": 0,
+    "citations_relinked": 0,
+    "unsupported_claims": 0,
+    "amendments_applied": 0,
+    "quotes_repaired": 0,
+    "citations_added": 3,
+    "restrictions_moved": 0,
+    "out_of_scope": false
+  }
+}

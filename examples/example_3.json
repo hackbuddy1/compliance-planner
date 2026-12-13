@@ -1,0 +1,70 @@
+{
+  "scenario": "A fintech app with no SEBI registration wants to place orders for its users through a broker's API using one shared API key. Is this possible, and if not, what is the nearest compliant setup?",
+  "plan": [],
+  "not_allowed": [
+    {
+      "what": "Placing orders through a broker's API using one shared API key for multiple users.",
+      "alternative": "Access must be provided only through a unique vendor client specific API key and static IP whitelisted by the broker.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 6,
+          "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 41,
+          "quote": "When the clients have taken multiple API keys, the broker will ensure that nonregistered algos are run only through one of the predefined API keys."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "what": "Brokers shall ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e. investor.",
+      "alternative": "Ensures unique identification and traceability of the end user and algo provider instead of sharing an API key.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 6,
+          "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 46,
+          "quote": "Trading members shall be required to put in place system, processes and policies to ensure that open API are not permitted, and access is being provided only through a unique client specific API key and static IP whitelisted by the broker to ensure identification and traceability the end user i.e."
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "open_questions": [],
+  "usage": {
+    "cost_usd": 0.0021872,
+    "input_tokens": 4003,
+    "output_tokens": 440,
+    "latency_ms": 9638.69330000307,
+    "models": [
+      {
+        "step": "query",
+        "model": "local-medium"
+      },
+      {
+        "step": "draft",
+        "model": "gemini-lite"
+      }
+    ]
+  },
+  "verification": {
+    "claims": 2,
+    "dropped_claims": 0,
+    "citations_checked": 2,
+    "citations_failed": 0,
+    "citations_relinked": 0,
+    "unsupported_claims": 0,
+    "amendments_applied": 0,
+    "quotes_repaired": 0,
+    "citations_added": 2,
+    "restrictions_moved": 1,
+    "out_of_scope": false
+  }
+}
