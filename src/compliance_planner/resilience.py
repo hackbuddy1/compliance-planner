@@ -182,8 +182,8 @@ class ResilientClient:
         self,
         routes: list[tuple[LLMClient, ModelConfig]],
         ledger: CostLedger,
-        attempts: int = 3,
-        base_delay: float = 1.0,
+        attempts: int = 5,          # brief network drops and 429s clear within a few seconds
+        base_delay: float = 2.0,    # waits about 1-2, 2-4, 4-8, 8-16 s between tries
         limiters: dict[str, RateLimiter] | None = None,
     ) -> None:
         if not routes:

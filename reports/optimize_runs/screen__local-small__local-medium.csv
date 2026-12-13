@@ -1,0 +1,9 @@
+id,category,error,latency_s,category_ok,doc_hit,citation_recall,key_recall,quality,cost_usd,claims,dropped,unsupported,checked,failed,relinked,cited
+s01,allowed,,247.673,1.0,1.0,0.0,0.3333,0.4444,0.0008275400000000001,4,0,0,4,0,0,01_SEBI_2025-02-04_Retail-Algo-Framework;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking
+s02,allowed,,256.546,1.0,1.0,1.0,1.0,1.0,0.00086994,4,0,0,4,1,0,03_NSE_2025-05-05_Implementation-Standards;05_NSE_2025-07-22_Annexure-I_Operational-Modalities;09_NSE_2025-11-03_Retail-Algo-FAQ;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking
+s07,amended,,168.528,1.0,1.0,0.0,1.0,0.6667,0.0007947600000000001,1,0,0,1,0,0,02_SEBI_2025-09-30_Glide-Path;12_NSE_2026-11-20_Static-IP-Undertaking
+s08,not_allowed,,223.619,1.0,1.0,1.0,1.0,1.0,0.00083734,4,0,0,5,0,0,05_NSE_2025-07-22_Annexure-I_Operational-Modalities;08_NSE_2025-09-19_Corrigendum;09_NSE_2025-11-03_Retail-Algo-FAQ;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking
+s09,not_allowed,,175.618,1.0,1.0,1.0,1.0,1.0,0.00082364,2,0,0,2,0,0,01_SEBI_2025-02-04_Retail-Algo-Framework;03_NSE_2025-05-05_Implementation-Standards;11_NSE_2026-04-30_Trading-Software-Circular
+s13,unsettled,,129.957,0.0,0.0,0.0,1.0,0.3333,0.00076396,1,0,0,1,0,0,02_SEBI_2025-09-30_Glide-Path;11_NSE_2026-04-30_Trading-Software-Circular
+s14,unsettled,,158.608,1.0,1.0,1.0,1.0,1.0,0.000791,1,0,0,1,0,1,14_SEBI_RA-Regulations_as-of-2026-10-10
+s17,amended,,118.344,0.0,0.0,0.0,0.0,0.0,0.0007278600000000001,1,0,0,1,0,0,01_SEBI_2025-02-04_Retail-Algo-Framework;05_NSE_2025-07-22_Annexure-I_Operational-Modalities

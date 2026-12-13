@@ -1,0 +1,9 @@
+id,category,error,latency_s,category_ok,doc_hit,citation_recall,key_recall,quality,cost_usd,claims,dropped,unsupported,checked,failed,relinked,cited
+s01,allowed,,126.781,1.0,1.0,0.0,0.3333,0.4444,0.00025398,3,0,0,3,0,0,01_SEBI_2025-02-04_Retail-Algo-Framework;05_NSE_2025-07-22_Annexure-I_Operational-Modalities;09_NSE_2025-11-03_Retail-Algo-FAQ;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking
+s02,allowed,,104.572,1.0,1.0,0.0,1.0,0.6667,0.0002511,2,0,0,2,0,0,03_NSE_2025-05-05_Implementation-Standards;05_NSE_2025-07-22_Annexure-I_Operational-Modalities;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking
+s07,amended,,104.576,1.0,1.0,0.0,1.0,0.6667,0.00025404000000000003,2,0,0,2,1,1,02_SEBI_2025-09-30_Glide-Path;12_NSE_2026-11-20_Static-IP-Undertaking
+s08,not_allowed,,159.871,1.0,1.0,1.0,1.0,1.0,0.0002673,6,1,1,7,2,4,08_NSE_2025-09-19_Corrigendum;09_NSE_2025-11-03_Retail-Algo-FAQ;11_NSE_2026-04-30_Trading-Software-Circular;12_NSE_2026-11-20_Static-IP-Undertaking;16_SEBI_2026-06_Trading-Software-and-2FA
+s09,not_allowed,,112.484,1.0,1.0,1.0,1.0,1.0,0.00025499999999999996,3,0,0,3,0,0,01_SEBI_2025-02-04_Retail-Algo-Framework;03_NSE_2025-05-05_Implementation-Standards;11_NSE_2026-04-30_Trading-Software-Circular
+s13,unsettled,,94.296,0.0,0.0,0.0,1.0,0.3333,0.00024492,2,0,0,2,1,0,02_SEBI_2025-09-30_Glide-Path;11_NSE_2026-04-30_Trading-Software-Circular;16_SEBI_2026-06_Trading-Software-and-2FA
+s14,unsettled,,121.025,0.0,1.0,1.0,1.0,0.6667,0.0002589,2,0,0,2,0,0,14_SEBI_RA-Regulations_as-of-2026-10-10
+s17,amended,,139.835,0.0,0.0,0.0,0.0,0.0,0.00025866,5,1,1,5,0,1,01_SEBI_2025-02-04_Retail-Algo-Framework;05_NSE_2025-07-22_Annexure-I_Operational-Modalities;07_NSE_2025-07-22_Annexure-9_Client-Terms;11_NSE_2026-04-30_Trading-Software-Circular

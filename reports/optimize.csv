@@ -1,5 +1,11 @@
-query_model,draft_model,quality,accuracy,hallucination_rate,strict_failure_rate,doc_hit_rate,key_point_recall,cost_per_answer_usd,total_cost_usd,latency_p50_s,latency_p95_s,scenarios,errors,budget_stopped,minutes,meets_min_quality,selected
-local-medium,local-medium,0.4976,0.5217,0.1478,0.3217,0.47619047619047616,0.5873047619047619,0.000832,0.019132,63.881,221.051,23,0,False,38.0,False,False
-local-medium,local-small,0.5145,0.5217,0.1452,0.3065,0.6190476190476191,0.5,0.000268,0.00589,39.091,46.102,23,1,False,16.6,False,False
-local-small,local-medium,0.4565,0.5652,0.246,0.5,0.5238095238095238,0.35714285714285715,0.000773,0.017786,114.041,193.922,23,0,False,43.6,False,False
-local-small,local-small,0.5556,0.5652,0.25,0.5417,0.5238095238095238,0.5873047619047619,0.000258,0.005935,15.392,36.176,23,0,False,7.1,False,True
+query_model,draft_model,stage,quality,accuracy,hallucination_rate,unsupported_claim_rate,quote_failure_rate,citation_recall,key_point_recall,cost_per_answer_usd,total_cost_usd,latency_p50_s,latency_p95_s,scenarios,errors,budget_stopped,minutes,meets_min_quality,selected
+local-small,local-small,screen,0.5972,0.625,0.08,0.08,0.1538,0.375,0.7916625,0.000255,0.002044,112.484,159.871,8,0,False,16.1,False,False
+local-medium,local-small,screen,0.6389,0.75,0.12,0.08,0.2,0.5,0.666675,0.000307,0.002457,146.831,383.549,8,0,False,29.6,False,False
+local-small,local-medium,screen,0.6805,0.75,0.0,0.0,0.0526,0.5,0.7916625,0.000805,0.006436,168.528,256.546,8,0,False,24.6,False,False
+local-medium,local-medium,screen,0.6389,0.75,0.4815,0.0741,0.5357,0.5,0.666675,0.000831,0.006646,174.903,319.293,8,0,False,25.9,False,False
+local-small,local-medium,full,0.6473,0.7826,0.0702,0.0351,0.2459,0.5476190476190477,0.6594217391304348,0.000811,0.018657,374.292,605.7,23,0,False,138.6,False,False
+local-small,gemini-lite,screen,0.5833,0.5,0.0,0.0,0.0588,0.5,0.75,0.001841,0.014728,14.626,34.438,8,0,False,2.6,False,False
+gemini-lite,local-medium,screen,0.5972,0.625,0.0588,0.0588,0.3158,0.5,0.666675,0.000969,0.007754,149.346,231.909,8,0,False,22.4,False,False
+local-medium,gemini-lite,screen,0.8056,0.75,0.0,0.0,0.0,0.75,0.916675,0.002015,0.016123,9.088,21.328,8,0,False,1.5,True,False
+local-medium,gemini-lite,full,0.7995,0.8261,0.0,0.0,0.0,0.6428571428571429,0.8985521739130434,0.001631,0.037524,7.939,10.73,23,0,False,3.4,False,True
+gemini-lite,gemini-lite,screen,0.7361,0.75,0.0,0.0,0.0,0.625,0.8333375,0.00206,0.016477,4.128,42.979,8,0,False,1.2,False,False

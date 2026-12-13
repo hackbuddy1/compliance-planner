@@ -1,25 +1,25 @@
 selected:
-  query: gemini-lite
+  query: local-medium
   draft: gemini-lite
 meets_min_quality: false
 min_quality: 0.8
 metrics:
   stage: full
-  quality: 0.6618
-  accuracy: 0.7826
-  hallucination_rate: 0.0959
-  unsupported_claim_rate: 0.0822
-  quote_failure_rate: 0.2222
-  citation_recall: 0.5952380952380952
-  key_point_recall: 0.6594217391304348
-  cost_per_answer_usd: 0.000267
-  total_cost_usd: 0.006146
-  latency_p50_s: 52.512
-  latency_p95_s: 64.337
+  quality: 0.7995
+  accuracy: 0.8261
+  hallucination_rate: 0.0
+  unsupported_claim_rate: 0.0
+  quote_failure_rate: 0.0
+  citation_recall: 0.6428571428571429
+  key_point_recall: 0.8985521739130434
+  cost_per_answer_usd: 0.001631
+  total_cost_usd: 0.037524
+  latency_p50_s: 7.939
+  latency_p95_s: 10.73
   scenarios: 23
   errors: 0
   budget_stopped: false
-  minutes: 20.0
+  minutes: 3.4
   meets_min_quality: false
 eval: eval\scenarios.jsonl
-generated_at: '2026-12-12T15:06:22+00:00'
+generated_at: '2026-12-13T03:34:38+00:00'
