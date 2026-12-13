@@ -25,14 +25,15 @@ class OpenAICompatClient:
     ) -> LLMResponse:
         body = {
             "model": self.config.model,
-            "temperature": 0,
-            "max_tokens": max(max_tokens, self.config.min_output_tokens),
+            self.config.max_tokens_field: max(max_tokens, self.config.min_output_tokens),
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            **self.config.extra_body,
         }
+        if self.config.temperature is not None:
+            body["temperature"] = self.config.temperature
+        body.update(self.config.extra_body)
         if response_format is not None:
             body["response_format"] = response_format
         headers = {"Authorization": f"Bearer {self.config.api_key()}"}

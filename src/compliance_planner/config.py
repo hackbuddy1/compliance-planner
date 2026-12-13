@@ -41,6 +41,11 @@ class ModelConfig(BaseModel):
     # extra_body adds provider options such as {"reasoning_effort": "low"}.
     min_output_tokens: int = Field(default=0, ge=0)
     extra_body: dict = Field(default_factory=dict)
+    # Some models reject parameters older ones accept: newer Claude models reject a fixed
+    # temperature, and OpenAI reasoning models reject max_tokens (they take max_completion_tokens).
+    # temperature: null leaves the field out; max_tokens_field renames it (OpenAI-compatible only).
+    temperature: float | None = 0.0
+    max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
 
     def api_key(self) -> str:
         value = os.environ.get(self.api_key_env)

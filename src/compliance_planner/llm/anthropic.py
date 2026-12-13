@@ -28,11 +28,13 @@ class AnthropicClient:
     ) -> LLMResponse:
         body = {
             "model": self.config.model,
-            "max_tokens": max_tokens,  # required by this API
-            "temperature": 0,
+            "max_tokens": max(max_tokens, self.config.min_output_tokens),  # required by this API
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
+        if self.config.temperature is not None:  # newer Claude models reject a fixed temperature
+            body["temperature"] = self.config.temperature
+        body.update(self.config.extra_body)
         tool_name = None
         if response_format is not None:
             # Anthropic has no response_format. The equivalent is one forced tool call whose
