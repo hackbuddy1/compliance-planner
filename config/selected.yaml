@@ -1,25 +1,26 @@
 selected:
   query: local-medium
   draft: gemini-lite
-meets_min_quality: false
+meets_min_quality: true
 min_quality: 0.8
+# Chosen by optimize (reports/optimize.csv). Metrics below are the full 23-scenario evaluation of this
+# pair after the review fixes (exception guard, plan follow-up, claim rescue, checklist):
+# reports/eval_v14.csv and reports/eval_v14_summary.json.
 metrics:
   stage: full
-  quality: 0.7995
+  quality: 0.8292
   accuracy: 0.8261
   hallucination_rate: 0.0
-  unsupported_claim_rate: 0.0
+  unsupported_claim_rate: 0.0417
   quote_failure_rate: 0.0
-  citation_recall: 0.6428571428571429
-  key_point_recall: 0.8985521739130434
-  cost_per_answer_usd: 0.001631
-  total_cost_usd: 0.037524
-  latency_p50_s: 7.939
-  latency_p95_s: 10.73
+  citation_recall: 0.7023809523809523
+  key_point_recall: 0.9333347826086956
+  cost_per_answer_usd: 0.001823
+  total_cost_usd: 0.041918
+  latency_p50_s: 5.919
+  latency_p95_s: 8.65
   scenarios: 23
   errors: 0
-  budget_stopped: false
-  minutes: 3.4
-  meets_min_quality: false
-eval: eval\scenarios.jsonl
-generated_at: '2026-12-13T03:34:38+00:00'
+  meets_min_quality: true
+eval: eval/scenarios.jsonl
+generated_at: '2026-12-13T10:05:00+00:00'

@@ -1,0 +1,26 @@
+{
+  "scenarios": 23,
+  "answered": 23,
+  "errors": 0,
+  "quality": 0.8292,
+  "accuracy": 0.8261,
+  "accuracy_by_category": {
+    "allowed": 1.0,
+    "amended": 0.6,
+    "not_allowed": 1.0,
+    "unsettled": 0.5
+  },
+  "doc_hit_rate": 0.8571428571428571,
+  "citation_recall": 0.7023809523809523,
+  "key_point_recall": 0.9333347826086956,
+  "hallucination_rate": 0.0,
+  "unsupported_claim_rate": 0.0417,
+  "quote_failure_rate": 0.0,
+  "relinked_rate": 0.0,
+  "strict_failure_rate": 0.0,
+  "dropped_claim_rate": 0.0,
+  "total_cost_usd": 0.041918,
+  "cost_per_answer_usd": 0.001823,
+  "latency_p50_s": 5.919,
+  "latency_p95_s": 8.65
+}

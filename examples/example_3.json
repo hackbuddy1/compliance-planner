@@ -1,37 +1,96 @@
 {
   "scenario": "A fintech app with no SEBI registration wants to place orders for its users through a broker's API using one shared API key. Is this possible, and if not, what is the nearest compliant setup?",
-  "plan": [],
-  "not_allowed": [
+  "plan": [
     {
-      "what": "Placing orders through a broker's API using one shared API key for multiple users.",
-      "alternative": "Access must be provided only through a unique vendor client specific API key and static IP whitelisted by the broker.",
+      "step": "For the purpose of provision of algo trading through APIs, brokers shall be the principal while any algo provider or fintech/vendor shall act as its agent, while using the API provided by the broker.",
+      "why": "To establish the proper agency relationship between the broker and the fintech vendor.",
       "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 40,
+          "quote": "For the purpose of provision of algo trading through APIs, brokers shall be the principal while any algo provider or fintech/vendor (hereinafter referred to as \"Algo Provider\") shall act as its agent, while using the API provided by the broker."
+        },
         {
           "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
           "page": 6,
           "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
-        },
-        {
-          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
-          "page": 41,
-          "quote": "When the clients have taken multiple API keys, the broker will ensure that nonregistered algos are run only through one of the predefined API keys."
         }
       ],
       "relies_on": ""
     },
     {
-      "what": "Brokers shall ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e. investor.",
-      "alternative": "Ensures unique identification and traceability of the end user and algo provider instead of sharing an API key.",
+      "step": "The need for static IP is mandatory for API access for client generated algos and for algos generated via empanelled algo provider(s) using Vendor API Key or by the broker.",
+      "why": "To mandate the static IP requirement for vendor-provided or empanelled algo access.",
       "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 41,
+          "quote": "The need for static IP is mandatory for API access for client generated algos and for algos generated via empanelled algo provider(s) using Vendor API Key or by the broker."
+        },
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 2,
+          "quote": "The need for static IP is mandatory for API access for client generated algos and for algos generated via empanelled algo provider(s) using Vendor API Key or by the broker."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "Login security: System shall authenticate client access to API /Algo Provider through two factor authentication.",
+      "why": "A point the documents require for this kind of setup; the drafted plan did not cover it.",
+      "citations": [
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 11,
+          "quote": "System shall authenticate client access to API /Algo Provider through two factor authentication."
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "step": "Empanelment as algo provider: All algorithm (Algo) providers must be empanelled with exchanges in accordance with the guidelines set by each exchange.",
+      "why": "A point the documents require for this kind of setup; the drafted plan did not cover it.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 4,
+          "quote": "All algorithm (Algo) providers must be empanelled with exchanges in accordance with the guidelines set by each exchange."
+        }
+      ],
+      "relies_on": ""
+    }
+  ],
+  "not_allowed": [
+    {
+      "what": "Using one shared API key to place orders for multiple users through a broker's API.",
+      "alternative": "Access must be provided only through a unique vendor client specific API key and static IP whitelisted by the broker.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 46,
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the end user (i.e."
+        },
         {
           "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
           "page": 6,
           "quote": "Brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker for retail users and unique vendor API key and whitelisted IP for algo providers to ensure identification and traceability of algo provider and the end user i.e."
-        },
+        }
+      ],
+      "relies_on": ""
+    },
+    {
+      "what": "Trading members shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the algo provider and the end user.",
+      "alternative": "This ensures identification and traceability of both the algo provider and the end user instead of using a shared key.",
+      "citations": [
         {
           "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
           "page": 46,
-          "quote": "Trading members shall be required to put in place system, processes and policies to ensure that open API are not permitted, and access is being provided only through a unique client specific API key and static IP whitelisted by the broker to ensure identification and traceability the end user i.e."
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the end user (i.e."
+        },
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 12,
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the algo provider and the end user (i.e."
         }
       ],
       "relies_on": ""
@@ -39,10 +98,10 @@
   ],
   "open_questions": [],
   "usage": {
-    "cost_usd": 0.0021872,
-    "input_tokens": 4003,
-    "output_tokens": 440,
-    "latency_ms": 9638.69330000307,
+    "cost_usd": 0.0049669,
+    "input_tokens": 7952,
+    "output_tokens": 1083,
+    "latency_ms": 8650.043199995707,
     "models": [
       {
         "step": "query",
@@ -51,20 +110,28 @@
       {
         "step": "draft",
         "model": "gemini-lite"
+      },
+      {
+        "step": "draft",
+        "model": "gemini-lite"
       }
     ]
   },
   "verification": {
-    "claims": 2,
+    "claims": 5,
     "dropped_claims": 0,
-    "citations_checked": 2,
+    "citations_checked": 5,
     "citations_failed": 0,
     "citations_relinked": 0,
     "unsupported_claims": 0,
     "amendments_applied": 0,
     "quotes_repaired": 0,
-    "citations_added": 2,
-    "restrictions_moved": 1,
+    "citations_added": 5,
+    "claims_rescued": 0,
+    "exceptions_added": 0,
+    "restrictions_moved": 2,
+    "plan_follow_up": true,
+    "checklist_steps_added": 2,
     "out_of_scope": false
   }
 }

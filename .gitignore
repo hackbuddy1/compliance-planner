@@ -10,3 +10,5 @@ reports/*
 .pytest_cache/
 *.egg-info/
 build/
+!reports/eval_v14.csv
+!reports/eval_v14_summary.json
