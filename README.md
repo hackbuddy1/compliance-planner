@@ -12,14 +12,14 @@ Given a scenario, `POST /v1/plan` returns:
 
 ## How it works
 
-1. **Ingestion** (`ingest.py`): 16 source documents (14 PDFs and 2 Word files, read as given) become 599 page records in `data/processed/pages.jsonl`. Word pages are split where the .docx itself records a page break, so citations to docs 06 and 07 name the given .docx file and use page numbers a reader sees in Word.
-2. **Document register** (`config/doc_register.yaml`): status of each document (in force, superseded, non-binding), supersession links and amendments. Superseded documents are never retrieved.
-3. **Query generation**: a model writes 3 short search queries for the scenario.
-4. **Retrieval** (`retrieval.py`): BM25 keyword search over in-force and non-binding pages. The scenario text itself is always one of the queries, and results are merged round-robin so every query contributes. Top 6 pages go to the draft step.
-5. **Drafting**: a model writes the plan as JSON. The JSON schema is enforced by the model server (`response_format`), and the `passage` field may only be one of the IDs sent in that call (`P1` to `Pn`).
-6. **Verification** (`planner.py`): each quote must appear in its passage after whitespace and case normalization, with at least 15 characters. Wrapping quote marks and a leading passage ID (`P5, `) are stripped first. A quote found verbatim in a different sent passage is relinked to that passage and counted as `citations_relinked`. Anything else fails, and a claim with no verified citation is dropped.
+1. **Ingestion** (`ingest.py`): the 16 given documents (14 PDFs and 2 Word files, read as given) become 599 page records in `data/processed/pages.jsonl`. Word pages are split where the .docx itself records a page break, so citations to docs 06 and 07 name the given .docx file with page numbers a reader sees in Word.
+2. **Document register** (`config/doc_register.yaml`): status of each document (in force, superseded, non-binding) and which document amends which. Superseded documents are never retrieved.
+3. **Query step**: a model decides whether the documents cover the scenario at all and writes 3 short search queries. If it says out of scope, the answer is a single open question instead of invented rules, unless the scenario text itself has a strong search match (BM25 score of 20 or more), in which case the planner answers anyway.
+4. **Retrieval** (`retrieval.py`): BM25 over in-force and non-binding pages, with light stemming so "directly" matches "Direct". The scenario and the 3 queries are merged round-robin into 12 pages (`PLANNER_TOP_K`). Amending documents (the corrigendum, doc 08, and the glide path, doc 02) are searched on every question and up to 3 of their best pages are added, because they hold the current wording but rank low on their own. Each page is cut to the 900 characters that best match the searches.
+5. **Draft step**: a model writes the plan as JSON with a fixed schema (`response_format`; a forced tool call for Anthropic). The `passage` field may only be one of the IDs sent (`P1` to `Pn`). Pages from amending documents are marked `amends=...` and the prompt says to follow and name them.
+6. **Verification** (`planner.py`): every quote must be on its page. Quotes with the wrong ID are relinked, near misses are repaired from the same page, and a claim whose quote does not share enough content words with it (or claims "must" where the source says "may", or a restriction where the quote states none) is dropped and counted. For a `not_allowed` item the check uses the banned action and its alternative together. When a cited document has been amended and the amending text covers the same point, the citation moves to the amending document and the answer says which document it relied on (`relies_on`).
 
-Resilience (`resilience.py`): per-model rate limiting (requests and tokens per minute), retries with exponential backoff and jitter for retryable errors, fallback to the next model, and cost reservation under a lock so parallel requests cannot overspend.
+Resilience (`resilience.py`): one rate limiter per model, shared by every step that can call it, so a model's requests and tokens per minute hold across the whole pipeline. Retries with exponential backoff and jitter (5 tries), fallback to the next model on errors, timeouts or an unusable reply, and cost reservation under a lock so parallel requests cannot overspend.
 
 ## Quick start
 
@@ -58,9 +58,24 @@ The image builds `pages.jsonl` from the committed source documents during the bu
 
 ### Models: `config/models.yaml`
 
-Each entry has an `id`, the API style (`openai` for any OpenAI-compatible server, including Ollama, or `anthropic`), `base_url`, the name of the environment variable holding the key (`api_key_env`), the provider's model name, prices per million tokens, rate limits and a timeout. `${NAME:-default}` placeholders are filled from the environment.
+Each entry has an `id`, the API style (`openai` for any OpenAI-compatible server, `anthropic` for the Messages API), `base_url`, the name of the environment variable holding the key (`api_key_env`), the provider's model name, prices per million tokens, rate limits and a timeout. `${NAME:-default}` placeholders are filled from the environment. Adding or swapping a model is a config change only.
 
-**Prices are assumed.** All models run locally, so real spend is $0. The prices in `models.yaml` (7B: $0.20, 3B: $0.06 per million tokens) approximate hosted versions of open models of similar size. They exist so that configurations can be compared on cost and so that the cost caps can be exercised.
+Two optional fields exist for thinking models, which count their reasoning against `max_tokens` and otherwise return empty or cut-off JSON:
+
+```yaml
+  - id: gemini-lite
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite
+    price_per_million_tokens: {input: 0.30, output: 2.50}
+    limits: {requests_per_minute: 12, tokens_per_minute: 200000}
+    timeout_s: 120
+    min_output_tokens: 8192              # raise the token budget sent to the API
+    extra_body: {reasoning_effort: low}  # extra fields added to the request body
+```
+
+The configured models are two local models through Ollama (`local-medium` = qwen2.5:7b, `local-small` = llama3.2:3b) and Gemini 3.5 Flash Lite on the free tier. **Prices are assumed.** Real spend was $0 (local models and a free tier). The prices let configurations be compared on cost and let the cost caps be exercised.
 
 ### Model per step: `config/selected.yaml`
 
@@ -71,12 +86,14 @@ Written by `optimize`. Each pipeline step (`query`, `draft`) uses its selected m
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOCAL_KEY` | `ollama` | API key for the local models (Ollama ignores it) |
+| `GEMINI_API_KEY` | unset | Key for `gemini-lite`; any model's key is read from its `api_key_env` |
 | `PLANNER_BUDGET_USD` | `5.00` | Total spend cap for the process. Requests that would exceed it fail with `budget_exceeded` |
 | `PLANNER_MAX_REQUEST_USD` | `0.05` | Cap for one API request across all of its model calls (`request_cap_exceeded`) |
 | `PLANNER_REQUEST_TIMEOUT_S` | `600` | Time limit for one plan request (`timeout`) |
 | `PLANNER_MAX_CONCURRENCY` | `2` | Plans running at once; further requests wait in a queue (waiting counts toward the timeout) |
+| `PLANNER_TOP_K` | `12` | Pages sent to the draft model |
 | `OLLAMA_URL` | `http://localhost:11434` | Model server for the local models. Docker sets it to the host |
-| `PLANNER_DEBUG` | unset | `1` prints raw model output and the reason for each failed or relinked citation |
+| `PLANNER_DEBUG` | unset | `1` prints raw model output and the reason for each dropped, repaired or relinked citation |
 | `HOST`, `PORT` | `127.0.0.1`, `8000` | Address the API listens on (Docker uses `0.0.0.0`) |
 
 Copy `.env.example` to `.env` to change these. `.env` is git-ignored and never committed.
@@ -131,23 +148,27 @@ Responses are typed pydantic models. Every server error type maps to an exceptio
 ## Evaluation
 
 ```powershell
-python -m compliance_planner.evaluate --check          # validate scenario anchors against the pages
-python -m compliance_planner.evaluate                  # run all scenarios
-python -m compliance_planner.evaluate --ids s01,s09    # run a subset
+python -m compliance_planner.evaluate --check                        # validate expected citations against the pages
+python -m compliance_planner.evaluate --answers reports/answers      # run all scenarios, save every full answer
+python -m compliance_planner.evaluate --ids s01,s09                  # run a subset
 ```
 
-`eval/scenarios.jsonl` has 23 scenarios: 8 allowed, 6 not allowed, 4 unsettled and 5 amended or replaced. Each row has the expected category, expected documents, documents that must not be cited (superseded versions), key points, and anchors: terms that must appear together on one page of the expected document. `--check` verifies every anchor, so the expectations come from the documents themselves.
+`eval/scenarios.jsonl` has 23 scenarios: 8 allowed, 6 not allowed, 4 unsettled and 5 amended or replaced. Each row has the expected category, the key points a correct answer must contain, and the exact citations it must contain (document, page and quote; where the same rule appears word for word in several documents, any of them counts). `--check` confirms every expected quote is really on its page, so the expectations come from the documents themselves.
 
 Metrics, per scenario s:
 
-- **Category correct** c(s): not allowed means at least one `not_allowed` item; unsettled means an open question and no restriction; allowed means at least one plan step; amended means citing an expected (current) document and no superseded one.
-- **Doc hit** d(s): a verified citation from an expected document.
+- **Category correct** c(s): not allowed means at least one `not_allowed` item; unsettled means an open question and no restriction; allowed means at least one plan step; amended means citing the current document and never the replaced one. **Accuracy** is the mean of c.
+- **Citation recall** r(s): share of the expected citations the answer cites (same document and page).
 - **Key point recall** k(s): share of key points whose phrases appear in the answer.
-- **Quality** q(s): mean of the applicable c, d and k. A failed request scores 0.
-- **Hallucination rate**: citations that failed the check divided by citations checked. **Strict failure rate** also counts relinked citations as failures.
+- **Quality** q(s): mean of c, r and k. A failed request scores 0.
+- **Hallucination rate**: claims dropped because no citation backs them (the quote is not on the page, or it does not say what is claimed), divided by all claims the model made. Dropped claims never reach the user, so this measures how often the model invents, not what the user sees. **Unsupported claim rate** counts only the second kind, and **quote failure rate** is failed quotes over quotes checked.
 - **Cost per answer**, and **p50/p95 latency** (nearest rank).
 
 Results go to `reports/eval.csv` (per scenario) and `reports/eval_summary.json`.
+
+## Example answers
+
+`examples/README.md` has the three example scenarios from the assignment answered by the selected models, with every citation (document, page, quote), and `examples/example_N.json` has the exact API responses. Regenerate with `python scripts/run_examples.py`.
 
 ## Model selection (optimize)
 
@@ -155,11 +176,15 @@ Results go to `reports/eval.csv` (per scenario) and `reports/eval_summary.json`.
 python -m compliance_planner.optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-Tries every model for each step (`query`, `draft`): 4 combinations with 2 models. Each combination runs the full eval with one model per step and no fallback, under one shared budget and the per-request cap. It picks the cheapest combination whose quality is at least `--min-quality` (ties: lower p95 latency, then higher quality). If none reaches the bar, it keeps the best one and records `meets_min_quality: false`.
+Greedy upgrade search instead of every combination:
 
-Outputs: `reports/optimize.csv` (quality, accuracy, hallucination rate, cost per answer, p50 and p95 latency per combination), `reports/optimize_runs/` (per-scenario detail) and `config/selected.yaml`. The report is saved after every combination; `--resume` skips combinations already in it.
+1. **Screen** on a fixed subset of 8 scenarios (2 per category, chosen to include the hard ones).
+2. Start with the cheapest model for every step. If the setup misses the bar, try each one-step upgrade (one step moves to the next more expensive model) and keep going from the best.
+3. **Confirm** the best screened setups on all 23 scenarios. Pick the cheapest one that meets `--min-quality` on the full set. If none does, keep the best and record `meets_min_quality: false`.
 
-On a laptop CPU, one scenario takes about 30 seconds (3B draft model) to 4 minutes (7B), so the full search takes 2 to 3 hours.
+With 3 models and 2 steps this ran 8 screening runs and 2 full runs instead of 9 full runs. Every run shares one budget (`--budget-usd`) and the per-request cap; the search stops cleanly when the budget would be crossed. `--strategy grid` runs every combination on the full set, for comparison. `--resume` reuses runs already in the report.
+
+Outputs: `reports/optimize.csv` (quality, accuracy, hallucination rate, citation recall, cost per answer, p50 and p95 latency per run, screen and full), `reports/optimize_runs/` (per-scenario detail) and `config/selected.yaml`.
 
 ## Parallel load test
 
@@ -174,68 +199,58 @@ Sends 25 requests at once through the async client. It reports status and latenc
 ## Tests
 
 ```powershell
-python -m pytest -q                 # server: planner, verifier, retrieval, resilience, API, eval, optimize
+python -m pytest -q                 # server: 121 tests (planner, verifier, retrieval, resilience, API, eval, optimize)
 python -m pytest -q client/tests    # client package
 ```
 
-No test calls a real model. Model calls are faked, and HTTP is mocked with respx.
+No test calls a real model. Model calls are faked, and HTTP is mocked. `tests/test_anthropic_pipeline.py` runs the full pipeline (query and draft) through the Anthropic adapter, and `tests/test_shared_limits.py` checks that one model's rate limit holds across both steps.
 
 ## Results
 
-All runs use local models through Ollama on a laptop CPU (qwen2.5:7b as `local-medium`, llama3.2:3b as `local-small`), with temperature 0, so repeated runs give identical output. Costs use the assumed prices from `config/models.yaml`; real spend was $0.
+### Model search (`reports/optimize.csv`)
 
-### Model search (23 scenarios, `reports/optimize.csv`)
+| Query model | Draft model | Stage | Quality | Accuracy | Halluc. rate | Citation recall | Cost per answer | p50 | p95 |
+|---|---|---|---|---|---|---|---|---|---|
+| 3B | 3B | screen | 0.597 | 0.625 | 0.08 | 0.38 | $0.00026 | 112 s | 160 s |
+| 7B | 3B | screen | 0.639 | 0.750 | 0.12 | 0.50 | $0.00031 | 147 s | 384 s |
+| 3B | 7B | screen | 0.681 | 0.750 | 0.00 | 0.50 | $0.00081 | 169 s | 257 s |
+| 7B | 7B | screen | 0.639 | 0.750 | 0.48 | 0.50 | $0.00083 | 175 s | 319 s |
+| 3B | Gemini | screen | 0.583 | 0.500 | 0.00 | 0.50 | $0.00184 | 15 s | 34 s |
+| Gemini | 7B | screen | 0.597 | 0.625 | 0.06 | 0.50 | $0.00097 | 149 s | 232 s |
+| 7B | Gemini | screen | **0.806** | 0.750 | 0.00 | 0.75 | $0.00202 | 9 s | 21 s |
+| Gemini | Gemini | screen | 0.736 | 0.750 | 0.00 | 0.63 | $0.00206 | 4 s | 43 s |
+| 3B | 7B | full (23) | 0.647 | 0.783 | 0.07 | 0.55 | $0.00081 | 374 s | 606 s |
+| **7B** | **Gemini** | **full (23)** | **0.7995** | **0.826** | **0.00** | **0.64** | **$0.00163** | **8 s** | **11 s** |
 
-| Query model | Draft model | Quality | Accuracy | Hallucination rate | Cost per answer | p50 latency | p95 latency |
-|---|---|---|---|---|---|---|---|
-| 7B | 7B | 0.498 | 0.522 | 0.148 | $0.000832 | 64 s | 221 s |
-| 7B | 3B | 0.515 | 0.522 | 0.145 | $0.000268 | 39 s | 46 s |
-| 3B | 7B | 0.457 | 0.565 | 0.246 | $0.000773 | 114 s | 194 s |
-| **3B** | **3B** | **0.556** | **0.565** | 0.250 | **$0.000258** | **15 s** | **36 s** |
+Selected: 7B (local) for the query step and Gemini 3.5 Flash Lite for the draft. It **misses the 0.8 bar by 0.0005**, so `config/selected.yaml` records `meets_min_quality: false`. It is the only setup near the bar, with no dropped claims and a p95 latency 55 times lower than the best local-only setup. The best local-only setup costs half as much per answer (assumed prices) but scores 0.647.
 
-No combination reached the 0.8 quality bar, so `optimize` kept the best one (3B for both steps) and recorded `meets_min_quality: false` in `config/selected.yaml`. Compared with 7B for both steps, it costs 69% less per answer and its p95 latency is 84% lower, with slightly higher quality. The trade-off: its drafts fail the citation check about twice as often (0.25 against 0.15). The verifier drops those claims, so they lower recall instead of reaching the user, but 7B query with 3B draft (quality 0.515, hallucination rate 0.145, p95 46 s) is the safer choice if citation accuracy matters more than the last few points of quality.
-
-Weakest areas in every combination: out-of-scope questions (crypto, US stocks) and rules changed by a later document, especially the corrigendum (doc 08).
-
-### Citation verifier: what the failures really were
-
-On 3 smoke scenarios, the first version rejected 70% of citations. Diagnosing each failure showed that almost none were invented text:
-
-| Change | Hallucination rate | Cause of the failures it fixed |
-|---|---|---|
-| Schema with free-text `passage` | 1.00 (1 scenario) | Model put the passage text in the ID field |
-| `passage` limited to sent IDs (`P1` to `Pn`) | 0.70 | |
-| Strip `P5, ` prefix; relink verbatim quotes to the right passage | 0.06 (strict 0.31) | ID written inside the quote; right quote under the wrong ID (often a duplicate rule in docs 03 and 11) |
-| Strip wrapping quote marks | | Every quote of one answer wrapped in `'...'` (scenario quality 0.0 to 0.89) |
-
-Relinked citations are counted separately, and the strict failure rate counts them as failures.
-
-**A wrong answer the verifier caught.** For the API-access scenario, the model quoted: "The brokers shall be required to put in place system, processes and policies to ensure that open APIs are not permitted, and access is being provided only through a unique client specific API key and static IP whitelisted by the broker to ensure identification and traceability the end user i.e. investor." It reads like real rulebook text, and almost all of it is. But no page contains it: the opening comes from doc 03 ("The brokers shall... open APIs") and the ending from docs 05 and 11 ("unique client specific API key... traceability the end user"), which word the same rule differently. The substring check rejected it, and the claim was dropped.
+Remaining misses: s12 (password-only login) scored 0 in this run because the 7B query model judged it out of scope; s13 (must a broker run mock sessions?) is unsettled in the documents but the model answers it as settled; s18 needs the corrigendum's wording of the empanelment undertaking. Scores of single scenarios move by up to 0.3 between runs, so differences under about 0.03 in quality are noise.
 
 ### 25 parallel requests (`scripts/load_test.py`, `reports/load_test.csv`)
 
-| | Without a concurrency bound | With `PLANNER_MAX_CONCURRENCY=2` |
-|---|---|---|
-| Succeeded | 16 of 25 | **25 of 25** |
-| Errors | 8 timeouts (504), 1 planning error | none |
-| Wall clock | 600 s (cut off by the request timeout) | 434 s |
-| p50 / p95 latency | 150 s / 542 s | 227 s / 418 s |
-| Ledger check (sum of request costs vs server spend) | $0.004265 vs $0.005096 | $0.006489 vs $0.006489 |
+| | Local models, no concurrency bound | Local models, `PLANNER_MAX_CONCURRENCY=2` | Selected setup (7B query, Gemini draft) |
+|---|---|---|---|
+| Succeeded | 16 of 25 | 25 of 25 | **25 of 25** |
+| Errors | 8 timeouts (504), 1 planning error | none | none |
+| Wall clock | 600 s (cut off) | 434 s | 164 s |
+| p50 / p95 latency | 150 s / 542 s | 227 s / 418 s | 100 s / 157 s |
+| Ledger check (sum of request costs vs server spend) | $0.004265 vs $0.005096 | equal | $0.041273 vs $0.041273 |
 
-Without a bound, all 25 requests reached Ollama at once. Each plan slowed down, queued model calls hit the 180 s model timeout, and the resilience layer retried them and fell back to the slower 7B model, which added more load. The ledger gap in that run is the cost of model calls made for requests that then failed, which the client records as $0. With at most 2 plans running, each plan stays fast and the rest wait in a queue: throughput rose from about 1.6 to 3.5 plans per minute, every request succeeded, and the server's spend equals the sum of the request costs exactly. Latency now mostly measures queue time.
+Without a bound, all 25 requests reached Ollama at once, model calls hit their timeout, and retries plus fallback to the slower model added more load. With at most 2 plans running, every request succeeds and spend matches exactly. With Gemini drafting, its 12 requests per minute limit holds across both steps because the limiter is shared per model.
 
-### Tried and not adopted: amendment-aware retrieval
+### What broke with a hosted model, and the fixes
 
-Branch `experiment/amendment-retrieval`. Retrieval used the register's `amends` links to add the amending document (for example doc 08 for doc 05) to the context, marked `amends=`, with a prompt rule to follow it. Doc 08 then reached the model for every corrigendum scenario, but with 3B for both steps quality fell from 0.556 to 0.507 and key point recall from 0.587 to 0.381. The amended scenarios did not improve. So the bottleneck for amended rules is the small model's use of the text, not retrieval, and `main` keeps the baseline.
+- **Thinking tokens.** Gemini 3 counts its reasoning against `max_tokens`. With 200 tokens for the query step it returned a cut-off fragment, and the 2000-token draft stopped mid-JSON, so every draft silently fell back to the slow local model. Fix: `min_output_tokens` and `extra_body: {reasoning_effort: low}` per model.
+- **Free-tier quota.** Gemini 3.8 Flash allows 20 requests a day; the eval hit 429 after 20. Switched to 3.5 Flash Lite (500 a day, 15 a minute) by changing two lines of `models.yaml`.
+- **Network drops.** Overnight, short connection losses failed whole screening runs. Retries now wait up to about 30 s (5 tries, backoff from 2 s).
 
 ## Known limits
 
-- **The verifier checks quotes, not claims.** A real quote can support an overstated step (for example "must" where the source says "may"). Category, doc hit and key point scores catch some of this, not all.
-- **Keyword retrieval.** BM25 matches words, not meaning, so "how many orders per second" can miss "threshold order per second", and "mock trading" also matches disaster-recovery pages about "live trading sessions".
-- **Near-duplicate rules.** The same rule appears in docs 03, 05 and 11 with small wording changes; the model sometimes blends two versions into a quote that no page contains. The verifier rejects these.
-- **Data issues.** FAQ 9 (non-binding) conflicts with doc 05 para 12.1 on mock trading. Doc 14 is consolidated as of 10 Oct 2026 but includes a 9 Nov 2026 amendment. Doc 16's issue date comes from its file name, and its text extraction mixes old and new numbering; pages 123 and 151 look scanned and are skipped.
-- **Cost.** Prices are assumed (see Configuration). Failed model calls are counted as $0.
-- **Speed.** A 7B model on a laptop CPU takes 1 to 4 minutes per plan, and Ollama serves requests one at a time, so 25 parallel requests mostly wait in a queue.
+- **Word overlap is a weak test of support.** The verifier's support check compares content words, so a correct claim worded differently from its source can be dropped (this caused the s12 failure described in the write-up), and a loosely related sentence can be attached as extra evidence.
+- **Keyword retrieval.** BM25 matches words, not meaning. Short amending documents rank low, which is why they are now searched on every question.
+- **Open questions.** The smaller draft models rarely write open questions, so unsettled scenarios score lower than the rest.
+- **Data issues.** FAQ 9 (non-binding) conflicts with doc 05 para 12.1 on mock trading. Doc 14 is consolidated as of 10 Oct 2026 but includes a 9 Nov 2026 amendment. Doc 16's issue date comes from its file name; pages 123 and 151 look scanned and are skipped.
+- **Cost.** Prices are assumed. Failed model calls are counted as $0.
 
 ## Layout
 
@@ -243,13 +258,15 @@ Branch `experiment/amendment-retrieval`. Retrieval used the register's `amends` 
 config/          models.yaml, selected.yaml, doc_register.yaml, prompts/
 data/raw/        the 16 given documents (14 PDF, 2 Word)
 src/compliance_planner/
-  ingest.py      PDF pages to JSONL          register.py   document register
-  retrieval.py   BM25 search                 llm/          OpenAI-compatible and Anthropic clients
-  resilience.py  retries, rate limits, fallback, cost caps
-  planner.py     queries, retrieval, drafting, verification
-  api.py         FastAPI app                 evaluate.py   eval runner and scorer
-  optimize.py    model search per step
+  ingest.py      PDF and Word pages to JSONL      register.py   document register
+  retrieval.py   BM25 search, amendment links     llm/          OpenAI-compatible and Anthropic clients
+  resilience.py  retries, shared rate limits, fallback, cost caps
+  planner.py     scope check, queries, retrieval, drafting, verification
+  api.py         FastAPI app                      evaluate.py   eval runner and scorer
+  optimize.py    greedy model search per step
 client/          installable Python client with its own tests
-eval/            scenarios.jsonl            scripts/      load_test.py
+eval/            scenarios.jsonl
+examples/        answers to the three assignment scenarios
+scripts/         load_test.py, run_examples.py
 tests/           server tests
 ```

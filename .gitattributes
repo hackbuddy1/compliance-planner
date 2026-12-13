@@ -1,0 +1,4 @@
+# Binary files: never convert line endings
+*.pdf binary
+*.docx binary
+*.png binary
