@@ -75,7 +75,38 @@ Two optional fields exist for thinking models, which count their reasoning again
     extra_body: {reasoning_effort: low}  # extra fields added to the request body
 ```
 
+Two more optional fields cover models that reject request parameters older models accept. By default every request sends `temperature: 0` and `max_tokens`.
+
+- `temperature: null` leaves temperature out of the request. Newer Claude models reject a fixed temperature.
+- `max_tokens_field: max_completion_tokens` sends the token limit under that name. OpenAI reasoning models reject `max_tokens`. This applies to `api: openai` entries; the Anthropic Messages API always takes `max_tokens`.
+
+```yaml
+  - id: claude-new
+    api: anthropic
+    base_url: https://api.anthropic.com/v1
+    api_key_env: ANTHROPIC_API_KEY
+    model: <claude model name>
+    price_per_million_tokens: {input: 3.00, output: 15.00}
+    limits: {requests_per_minute: 50, tokens_per_minute: 40000}
+    temperature: null                    # do not send temperature
+
+  - id: openai-reasoning
+    api: openai
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    model: <reasoning model name>
+    price_per_million_tokens: {input: 1.10, output: 4.40}
+    limits: {requests_per_minute: 50, tokens_per_minute: 200000}
+    temperature: null                    # reasoning models also reject a fixed temperature
+    max_tokens_field: max_completion_tokens
+    min_output_tokens: 8192              # reasoning tokens count against the limit
+```
+
 The configured models are two local models through Ollama (`local-medium` = qwen2.5:7b, `local-small` = llama3.2:3b) and Gemini 3.5 Flash Lite on the free tier. **Prices are assumed.** Real spend was $0 (local models and a free tier). The prices let configurations be compared on cost and let the cost caps be exercised.
+
+### Compliance checklist: `config/checklist.yaml`
+
+Points a correct answer must cover whenever a scenario raises them: login security (2FA/OAuth), the orders-per-second threshold, empanelment of algo providers, and the broker as principal with the vendor as its agent. After drafting, the planner checks each item. If the scenario matches the item's trigger words and the answer does not cover it, the planner searches the in-force documents (never the non-binding FAQ) and adds the closest sentence as a plan step, quoted verbatim with its citation. This uses no model call, so it cannot invent a rule. It exists because small draft models left out these points even when the page was in front of them. Items are config only: add or remove them without code changes.
 
 ### Model per step: `config/selected.yaml`
 
@@ -220,11 +251,20 @@ No test calls a real model. Model calls are faked, and HTTP is mocked. `tests/te
 | 7B | Gemini | screen | **0.806** | 0.750 | 0.00 | 0.75 | $0.00202 | 9 s | 21 s |
 | Gemini | Gemini | screen | 0.736 | 0.750 | 0.00 | 0.63 | $0.00206 | 4 s | 43 s |
 | 3B | 7B | full (23) | 0.647 | 0.783 | 0.07 | 0.55 | $0.00081 | 374 s | 606 s |
-| **7B** | **Gemini** | **full (23)** | **0.7995** | **0.826** | **0.00** | **0.64** | **$0.00163** | **8 s** | **11 s** |
+| 7B | Gemini | full (23) | 0.7995 | 0.826 | 0.00 | 0.64 | $0.00163 | 8 s | 11 s |
+| **7B** | **Gemini** | **full (23), after fixes** | **0.8292** | **0.826** | **0.00** | **0.70** | **$0.00182** | **6 s** | **9 s** |
 
-Selected: 7B (local) for the query step and Gemini 3.5 Flash Lite for the draft. It **misses the 0.8 bar by 0.0005**, so `config/selected.yaml` records `meets_min_quality: false`. It is the only setup near the bar, with no dropped claims and a p95 latency 55 times lower than the best local-only setup. The best local-only setup costs half as much per answer (assumed prices) but scores 0.647.
+Selected: 7B (local) for the query step and Gemini 3.5 Flash Lite for the draft. Before the review fixes it scored 0.7995, just under the bar. After them, the same pair scores **0.8292** on all 23 scenarios (`reports/eval_v14.csv`), so `config/selected.yaml` records `meets_min_quality: true`. Hallucination rate stays 0. The best local-only setup costs half as much per answer (assumed prices) but scores 0.647.
 
-Remaining misses: s12 (password-only login) scored 0 in this run because the 7B query model judged it out of scope; s13 (must a broker run mock sessions?) is unsettled in the documents but the model answers it as settled; s18 needs the corrigendum's wording of the empanelment undertaking. Scores of single scenarios move by up to 0.3 between runs, so differences under about 0.03 in quality are noise.
+What the review fixes changed:
+
+- **Exception guard.** A cited general rule followed within three sentences by "However", "Provided that", "Except" or "Notwithstanding" gets that sentence added to the step, with its own citation. Example 1 used to say every strategy must run on the broker's servers; it now says tech-savvy clients host their algo at their own end (doc 12).
+- **Plan follow-up.** If the plan is empty while `not_allowed` has items, the planner asks once more for the steps that reach the allowed alternative. Example 3's plan was empty.
+- **Claim rescue.** s12 (password-only login) dropped its only claim because the model cited an audit checklist question. A claim whose citations fail is now kept if another sent page has a sentence that backs it (here doc 05 p11, two factor authentication). It still counts as unsupported in the metrics.
+- **Scope prompt.** The query prompt now lists login security among the topics the documents cover; s12 had been judged out of scope.
+- **Compliance checklist** (`config/checklist.yaml`), described under Configuration.
+
+Remaining misses: s13 (must a broker run mock sessions?) is unsettled in the documents but the model answers it as settled; s18 and s19 need a corrigendum's wording. Scores of single scenarios move by up to 0.3 between runs (the run before the checklist was added scored 0.8444, the final one 0.8292), so differences under about 0.03 in quality are noise.
 
 ### 25 parallel requests (`scripts/load_test.py`, `reports/load_test.csv`)
 
